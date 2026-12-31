@@ -2,7 +2,6 @@
 import { useId, useState } from 'react';
 import type { FormEvent, JSX } from 'react';
 import type { LedgerSource } from '../../app/models/index';
-import { Icon } from '../../components/Button';
 import { parseInitialLinkBalance } from './wallet-helpers';
 
 export interface SePayReconcileFormProps {
@@ -43,63 +42,58 @@ export function SePayReconcileForm({
   }
 
   return (
-    <details className="source-review">
-      <summary>
-        Đối soát số dư <Icon name="plus" />
-      </summary>
-      <form
-        className="sepay-reconcile-form"
-        aria-label={`Xác nhận số dư ${source.name}`}
-        onSubmit={submit}
-      >
-        <p className="caption">
-          Nhập số dư trên ứng dụng ngân hàng để tiếp tục đồng bộ.
-          {source.balanceConfirmedAt && (
-            <>
-              {' '}
-              Lần xác nhận trước lúc{' '}
-              {new Date(source.balanceConfirmedAt).toLocaleString('vi-VN', {
-                timeZone: 'Asia/Ho_Chi_Minh',
-              })}
-              .
-            </>
-          )}
-        </p>
-        <div className="field">
-          <label htmlFor={inputId}>Số dư thực tế trên ngân hàng</label>
-          <div className="money-input">
-            <input
-              id={inputId}
-              placeholder="Nhập số dư"
-              inputMode="numeric"
-              value={raw}
-              aria-invalid={invalid}
-              disabled={pending}
-              onChange={
-                /** Stores the typed balance. @param e Input change event. @returns No value. */ (
-                  e,
-                ) => {
-                  setRaw(e.target.value);
-                  setInvalid(false);
-                }
-              }
-            />
-            <span>₫</span>
-          </div>
-        </div>
-        {invalid && (
-          <p role="alert" className="error-banner">
-            Nhập số dư nguyên từ 0 đến 1.000.000.000.000.000 ₫.
-          </p>
+    <form
+      className="sepay-reconcile-form"
+      aria-label={`Xác nhận số dư ${source.name}`}
+      onSubmit={submit}
+    >
+      <p className="caption">
+        Nhập số dư trên ứng dụng ngân hàng để tiếp tục đồng bộ.
+        {source.balanceConfirmedAt && (
+          <>
+            {' '}
+            Lần xác nhận trước lúc{' '}
+            {new Date(source.balanceConfirmedAt).toLocaleString('vi-VN', {
+              timeZone: 'Asia/Ho_Chi_Minh',
+            })}
+            .
+          </>
         )}
-        <button
-          type="submit"
-          className="secondary compact-button"
-          disabled={pending || !raw.trim()}
-        >
-          Xác nhận số dư
-        </button>
-      </form>
-    </details>
+      </p>
+      <div className="field">
+        <label htmlFor={inputId}>Số dư thực tế trên ngân hàng</label>
+        <div className="money-input">
+          <input
+            id={inputId}
+            placeholder="Nhập số dư"
+            inputMode="numeric"
+            value={raw}
+            aria-invalid={invalid}
+            disabled={pending}
+            onChange={
+              /** Stores the typed balance. @param e Input change event. @returns No value. */ (
+                e,
+              ) => {
+                setRaw(e.target.value);
+                setInvalid(false);
+              }
+            }
+          />
+          <span>₫</span>
+        </div>
+      </div>
+      {invalid && (
+        <p role="alert" className="error-banner">
+          Nhập số dư nguyên từ 0 đến 1.000.000.000.000.000 ₫.
+        </p>
+      )}
+      <button
+        type="submit"
+        className="secondary compact-button"
+        disabled={pending || !raw.trim()}
+      >
+        Xác nhận số dư
+      </button>
+    </form>
   );
 }

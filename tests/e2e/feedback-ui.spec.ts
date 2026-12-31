@@ -2,6 +2,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import {
   cardByHeading,
+  openWallet,
   chooseCardAction,
   confirmPreview,
   login,
@@ -119,11 +120,11 @@ async function sourceControls({ page }: { page: Page }): Promise<void> {
   await page.setViewportSize({ width: 320, height: 800 });
   await login(page, '/wallets/sources');
   const tabs = page.locator('[data-page-tabs]');
-  await expect(tabs.getByRole('link')).toHaveCount(5);
+  await expect(tabs.getByRole('link')).toHaveCount(3);
   expect(
     await tabs.evaluate(
-      /** Measure a single scrolling row. @param bar Wallet navigation. @returns Whether the row fits vertically. */
-      (bar) => bar.scrollWidth > bar.clientWidth && bar.clientHeight <= 48,
+      /** Check that the compact tabs fit without clipping. @param bar Wallet navigation. @returns Whether the row fits vertically. */
+      (bar) => bar.scrollWidth <= bar.clientWidth && bar.clientHeight <= 48,
     ),
   ).toBe(true);
   await expect(
@@ -136,10 +137,13 @@ async function sourceControls({ page }: { page: Page }): Promise<void> {
   await expect(
     actions.getByRole('button', { name: 'Chuyển giữa ví' }),
   ).toBeVisible();
+  await tabs.getByRole('button', { name: 'Thêm mục' }).click();
   await tabs.getByRole('link', { name: /Lưu trữ/ }).click();
   await expect(tabs.locator('.active')).toBeInViewport();
   await tabs.getByRole('link', { name: 'Ví nguồn' }).click();
-  await cardByHeading(page, 'Ví dự phòng')
+  await (
+    await openWallet(page, 'Ví dự phòng')
+  )
     .getByRole('button', { name: 'Chuyển tiền vào' })
     .click();
   await expect(page.getByLabel('Ví nhận', { exact: true })).toHaveValue(
@@ -162,8 +166,21 @@ async function walletFigures({ page }: { page: Page }): Promise<void> {
   await expect(hero).toContainText('Ngân sách còn lại');
   await expect(hero).toContainText('1.555.000');
   const food = cardByHeading(page, 'Ăn uống');
+  const toggle = food.getByRole('button', { name: 'Chi tiết ví Ăn uống' });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(toggle).toContainText('440.000');
+  await expect(food.getByRole('meter')).toHaveCount(0);
+  await toggle.focus();
+  await page.keyboard.press('Enter');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await expect(food.getByRole('meter')).toHaveAttribute('aria-valuenow', '63');
-  const income = cardByHeading(page, 'Thu nhập khác');
+  await toggle.click();
+  await expect(food.getByRole('meter')).toHaveCount(0);
+  const group = page.getByRole('button', { name: /Đang sử dụng.*Thu gọn/ });
+  await group.click();
+  await expect(toggle).not.toBeVisible();
+  await page.getByRole('button', { name: /Đang sử dụng.*Mở rộng/ }).click();
+  const income = await openWallet(page, 'Thu nhập khác');
   await expect(income).toContainText('2.450.000');
   await expect(income).toContainText('3 khoản thu kỳ này');
   await expect(income).toContainText('10/11/2026');
@@ -176,6 +193,7 @@ async function walletFigures({ page }: { page: Page }): Promise<void> {
   await page.goto('./#/wallets/purposes');
   await expect(food).toContainText('Vượt ngân sách');
   await expect(food.locator('.wallet-card-balance')).toContainText('60.000');
+  await openWallet(page, 'Ăn uống');
   await expect(food.getByRole('meter')).toHaveAttribute('aria-valuenow', '100');
   await expect(page.locator('.wallet-excess')).toContainText('60.000');
   await expect(hero).toContainText('1.115.000');
@@ -189,7 +207,7 @@ test(
 async function pausedWallet({ page }: { page: Page }): Promise<void> {
   await login(page, '/wallets/purposes');
   const before = await readOwnerLedger(page);
-  const wallet = cardByHeading(page, 'Ăn uống');
+  const wallet = await openWallet(page, 'Ăn uống');
   const activeBackground = await wallet.evaluate(
     /** Inspect visible surface rather than stored styling metadata. @param element Wallet card. @returns Computed color. */ (
       element,
@@ -202,7 +220,8 @@ async function pausedWallet({ page }: { page: Page }): Promise<void> {
   );
   await confirmPreview(page);
   await page.reload();
-  await expect(wallet.locator('.phase2-badge')).toHaveText('Tạm ngưng');
+  await expect(wallet.locator('.wallet-row-toggle')).toContainText('Tạm ngưng');
+  await openWallet(page, 'Ăn uống');
   const pausedBackground = await wallet.evaluate(
     /** Inspect the paused surface. @param element Wallet card. @returns Computed color. */ (
       element,
@@ -215,7 +234,9 @@ async function pausedWallet({ page }: { page: Page }): Promise<void> {
   ).toBeVisible();
   await wallet.getByRole('button', { name: 'Kích hoạt lại Ăn uống' }).click();
   await confirmPreview(page);
-  await expect(wallet.locator('.phase2-badge')).toHaveText('Đang dùng');
+  await expect(wallet.locator('.wallet-row-toggle')).not.toContainText(
+    'Tạm ngưng',
+  );
   const after = await readOwnerLedger(page);
   expect(after.transactions).toEqual(before.transactions);
   expect(
@@ -279,12 +300,12 @@ for (const walletName of ['Tiền mặt', 'Ăn uống']) {
       const isSource = walletName === 'Tiền mặt';
       await login(page, isSource ? '/wallets/sources' : '/wallets/purposes');
       const before = await serializedLedger(page);
-      const wallet = page.locator('.phase2-grid > article').filter({
-        has: page.getByRole('heading', { name: walletName, exact: true }),
-      });
-      await wallet
-        .getByRole('button', { name: 'Đổi biểu tượng & màu sắc', exact: true })
-        .click();
+      const wallet = await openWallet(page, walletName);
+      await chooseCardAction(
+        wallet,
+        isSource ? 'Tùy chọn ví Tiền mặt' : 'Tùy chọn mục đích Ăn uống',
+        'Đổi biểu tượng & màu sắc',
+      );
       const preview = page.getByRole('article', {
         name: `Xem trước ví ${walletName}`,
         exact: true,
@@ -305,9 +326,11 @@ for (const walletName of ['Tiền mặt', 'Ăn uống']) {
         .getByRole('button', { name: 'Hủy', exact: true })
         .click();
       expect(await serializedLedger(page)).toBe(before);
-      await wallet
-        .getByRole('button', { name: 'Đổi biểu tượng & màu sắc', exact: true })
-        .click();
+      await chooseCardAction(
+        wallet,
+        isSource ? 'Tùy chọn ví Tiền mặt' : 'Tùy chọn mục đích Ăn uống',
+        'Đổi biểu tượng & màu sắc',
+      );
       expect(await preview.evaluate(appearance)).toEqual(initial);
       await page.getByLabel('Màu nhận diện', { exact: true }).fill('#c02030');
       await page.getByLabel('Biểu tượng', { exact: true }).selectOption('bank');

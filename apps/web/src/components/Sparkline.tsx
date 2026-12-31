@@ -3,6 +3,7 @@ import { useId, type JSX } from 'react';
 import { createMonotonePath } from '../features/reports/monotone-path';
 
 interface SparklineProps {
+  wide?: boolean;
   values: number[];
   color: string;
   label: string;
@@ -13,12 +14,13 @@ interface SparklineProps {
  * @returns Accessible SVG image element.
  */
 export function Sparkline({
+  wide = false,
   values,
   color,
   label,
 }: SparklineProps): JSX.Element {
   const gradient = useId();
-  const width = 196,
+  const width = wide ? 340 : 196,
     height = 68,
     padding = 8;
   const valuesToDraw = values.length ? values : [0];

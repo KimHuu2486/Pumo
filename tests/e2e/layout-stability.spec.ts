@@ -262,6 +262,8 @@ test(
     await expect(page).toHaveURL(/#\/wallets\/purposes/);
     await walletTabs.getByRole('link', { name: 'Lịch sử giao dịch' }).click();
     await expect(page).toHaveURL(/#\/wallets\/transactions/);
+    if ((page.viewportSize()?.width ?? 1440) <= 900)
+      await walletTabs.getByRole('button', { name: 'Thêm mục' }).click();
     await walletTabs.getByRole('link', { name: /Chờ phân loại/ }).click();
     await expect(page).toHaveURL(/#\/wallets\/pending/);
     await expect(

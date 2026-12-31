@@ -1,7 +1,11 @@
 /** Purpose: Render day-grouped ledger history with daily nets, sliding type filter, note search and detailed filter modal. */
 import { useCallback, useRef, useState } from 'react';
 import type { CSSProperties, FormEvent, JSX, MouseEvent } from 'react';
-import { getLatestReportDate } from '../../app/domain/dates';
+import {
+  addCalendarDays,
+  MIN_REPORT_DATE,
+  getLatestReportDate,
+} from '../../app/domain/dates';
 import { formatMoney } from '../../app/domain/money';
 import { displayColor } from '../../app/domain/palette';
 import {
@@ -65,8 +69,19 @@ export function TransactionHistory({
     onDeleteTransfer?.(transferId);
   }
 
+  const latest = getLatestReportDate(state);
+  let earliest = latest;
+  for (const tx of state.transactions) {
+    if (query.get('sourceId') && tx.sourceId !== query.get('sourceId'))
+      continue;
+    if (query.get('purposeId') && tx.purposeId !== query.get('purposeId'))
+      continue;
+    const date = tx.occurredAt.slice(0, 10);
+    if (date < earliest && date >= MIN_REPORT_DATE) earliest = date;
+  }
+  const byWallet = query.has('sourceId') || query.has('purposeId');
   const filter: TransactionFilter = {
-    from: query.get('from') ?? state.period.start,
+    from: query.get('from') ?? (byWallet ? earliest : state.period.start),
     to: query.get('to') ?? getLatestReportDate(state),
     sourceId: query.get('sourceId') ?? undefined,
     purposeId: query.get('purposeId') ?? undefined,
@@ -256,6 +271,47 @@ export function TransactionHistory({
             )}
           </div>
 
+          <select
+            className="wallet-period"
+            aria-label="Khoảng thời gian"
+            value={
+              filter.to !== latest
+                ? 'custom'
+                : filter.from === state.period.start
+                  ? 'period'
+                  : filter.from === earliest
+                    ? 'all'
+                    : filter.from === addCalendarDays(latest, -6)
+                      ? 'week'
+                      : 'custom'
+            }
+            onChange={
+              /** Apply a shortcut and retain existing filters. @param event Selected range. @returns Nothing. */ (
+                event,
+              ) => {
+                const value = event.target.value;
+                if (value === 'custom') {
+                  openFilters();
+                  return;
+                }
+                apply({
+                  ...filter,
+                  from:
+                    value === 'all'
+                      ? earliest
+                      : value === 'week'
+                        ? addCalendarDays(latest, -6)
+                        : state.period.start,
+                  to: latest,
+                });
+              }
+            }
+          >
+            <option value="period">Kỳ này</option>
+            <option value="week">7 ngày qua</option>
+            <option value="all">Toàn bộ</option>
+            <option value="custom">Tùy chỉnh</option>
+          </select>
           <button
             type="button"
             className="secondary filter-button"

@@ -3,6 +3,8 @@ import { test, expect, type Page } from '@playwright/test';
 import type { LedgerState } from '../../apps/web/src/app/models/index';
 import {
   cardByHeading,
+  openWallet,
+  openBankLink,
   confirmPreview,
   login,
   readOwnerLedger,
@@ -10,9 +12,7 @@ import {
 
 /** Link a catalog account through its real form. @param page Browser page. @param account Account ID. @returns Completion after persistence. */
 async function link(page: Page, account: string): Promise<void> {
-  await page
-    .getByRole('button', { name: 'Liên kết ngân hàng', exact: true })
-    .click();
+  await openBankLink(page);
   await page.getByLabel('Tài khoản mẫu', { exact: true }).selectOption(account);
   await page
     .getByRole('button', { name: 'Xem trước liên kết', exact: true })
@@ -22,7 +22,9 @@ async function link(page: Page, account: string): Promise<void> {
 
 /** Submit a named source's selected deterministic scenario. @param page Browser page. @param name Source name. @returns Completion after persistence. */
 async function sync(page: Page, name: string): Promise<void> {
-  await cardByHeading(page, name)
+  await (
+    await openWallet(page, name)
+  )
     .getByRole('button', { name: 'Đồng bộ mô phỏng', exact: true })
     .click();
   await confirmPreview(page);
@@ -258,7 +260,9 @@ async function syncFailure({ page }: { page: Page }): Promise<void> {
   await page
     .getByLabel('Kịch bản đồng bộ mô phỏng cục bộ', { exact: true })
     .selectOption('failure');
-  await cardByHeading(page, 'Ngân hàng A')
+  await (
+    await openWallet(page, 'Ngân hàng A')
+  )
     .getByRole('button', { name: 'Đồng bộ mô phỏng', exact: true })
     .click();
   await expect(page.getByRole('alert')).toContainText('Chưa thể đồng bộ');

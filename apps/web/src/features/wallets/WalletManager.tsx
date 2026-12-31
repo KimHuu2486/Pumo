@@ -31,7 +31,7 @@ import { usePageChrome } from '../../components/page-chrome-context';
 import { PageHeader, Tabs } from '../../components/FeatureUI';
 import { Field } from '../../components/FormField';
 import { Modal } from '../../components/Modal';
-import { FigureRow, KpiFigure, MoneyHero } from '../../components/MoneyHero';
+import { ActionPopover } from '../../components/ActionPopover';
 import { LinkForm } from './BankLinkForm';
 import { ClassificationForm } from './ClassificationForm';
 import { CustomizeForm } from './CustomizeForm';
@@ -681,7 +681,13 @@ export function WalletManager({
             openDialog('transfer')
         }
       >
-        {mobile && <Icon name="swap" />} Chuyển giữa ví
+        {mobile ? (
+          <>
+            <Icon name="swap" /> Chuyển tiền
+          </>
+        ) : (
+          'Chuyển giữa ví'
+        )}
       </button>
       <button
         type="button"
@@ -702,21 +708,18 @@ export function WalletManager({
     </>
   );
   return (
-    <div className="phase2-workspace wallet-workspace">
+    <div
+      className="phase2-workspace wallet-workspace"
+      data-has-pending={waiting.length > 0 && section !== 'pending'}
+    >
       <PageHeader
         title="Ví & Giao dịch"
         inlineActionsFrom={1360}
         mobileAction={createWallet}
         actions={
           walletTab ? (
-            mobile ? (
+            mobile ? null : (
               sandboxQuotaBadge
-            ) : (
-              <>
-                {sandboxQuotaBadge}
-                {sourceActions}
-                {createWallet}
-              </>
             )
           ) : section === 'transactions' ? (
             <>
@@ -750,6 +753,8 @@ export function WalletManager({
 
       <Tabs
         label="Ví và giao dịch"
+        compactRoutes={mobile}
+        menuNote={walletTab ? sandboxQuotaBadge : undefined}
         items={[
           {
             label: 'Ví nguồn',
@@ -763,11 +768,13 @@ export function WalletManager({
           },
           {
             label: 'Lịch sử giao dịch',
+            shortLabel: 'Lịch sử',
             href: '#/wallets/transactions',
             active: section === 'transactions',
           },
           {
             label: 'Chờ phân loại',
+            shortLabel: 'Chờ xử lý',
             href: '#/wallets/pending',
             active: section === 'pending',
             badge: activeWaitingCount,
@@ -792,31 +799,14 @@ export function WalletManager({
         </p>
       )}
 
-      {section !== 'transactions' && (
+      {walletTab && (
         <section className="wallet-summary">
-          {section === 'sources' || section === 'purposes' ? (
-            <WalletTotals
-              summary={summary}
-              period={ledger.period}
-              spending={spending}
-              actions={mobile && sourceActions}
-            />
-          ) : (
-            <FigureRow
-              hero={
-                <MoneyHero
-                  label="Tổng tài sản ví nguồn"
-                  amount={summary.assets}
-                />
-              }
-            >
-              <KpiFigure
-                label="Tiền chưa phân bổ"
-                amount={summary.unallocated}
-              />
-              <KpiFigure label="Tiền đang dành" amount={summary.reserved} />
-            </FigureRow>
-          )}
+          <WalletTotals
+            summary={summary}
+            period={ledger.period}
+            spending={spending}
+            actions={mobile && sourceActions}
+          />
           {summary.shortfall > 0 && (
             <p role="alert" className="warning">
               Thiếu hụt: {formatMoney(summary.shortfall)}
@@ -879,6 +869,50 @@ export function WalletManager({
         />
       ) : (
         <WalletCardGrid
+          actions={
+            !mobile &&
+            walletTab && (
+              <div className="wallet-list-actions">
+                {section === 'sources' && (
+                  <>
+                    <button
+                      type="button"
+                      className="secondary compact-button"
+                      aria-label="Chuyển giữa ví"
+                      onClick={
+                        /** Start a transfer. @returns Nothing. */ () =>
+                          openDialog('transfer')
+                      }
+                    >
+                      <Icon name="swap" />
+                      Chuyển tiền
+                    </button>
+                    <ActionPopover label="Thao tác ví nguồn">
+                      {
+                        /** Bank tools. @param close Dismiss menu. @returns Menu. */ (
+                          close,
+                        ) => (
+                          <button
+                            type="button"
+                            className="popover-action-item"
+                            onClick={
+                              /** Open bank linking. @returns Nothing. */ () => {
+                                close();
+                                openDialog('link');
+                              }
+                            }
+                          >
+                            <Icon name="bank" /> Liên kết ngân hàng
+                          </button>
+                        )
+                      }
+                    </ActionPopover>
+                  </>
+                )}
+                {createWallet}
+              </div>
+            )
+          }
           section={section}
           ledger={ledger}
           sources={sources}

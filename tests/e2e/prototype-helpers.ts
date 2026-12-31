@@ -143,6 +143,23 @@ export function cardByHeading(page: Page, name: string): Locator {
     .filter({ has: page.getByRole('heading', { name, exact: true }) });
 }
 
+/** Reveal a wallet using its named disclosure, keeping an already open wallet open.
+ * @param page Wallet workspace.
+ * @param name Exact wallet name.
+ * @returns Wallet with available actions.
+ */
+export async function openWallet(page: Page, name: string): Promise<Locator> {
+  const card = cardByHeading(page, name);
+  const toggle = card.getByRole('button', {
+    name: `Chi tiết ví ${name}`,
+    exact: true,
+  });
+  if ((await toggle.getAttribute('aria-expanded')) === 'false')
+    await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  return card;
+}
+
 /** Open a card's ActionPopover overflow menu and click an action inside it. @param card Target card locator. @param menuLabel Aria-label of the popover button. @param actionLabel Exact action button label. @returns Completion after click. */
 export async function chooseCardAction(
   card: Locator,
@@ -216,4 +233,19 @@ export async function requestReset(page: Page): Promise<void> {
     .getByRole('button', { name: 'Đặt lại dữ liệu mẫu', exact: true })
     .click();
   await expect(page.getByRole('dialog')).toBeVisible();
+}
+
+/** Open the bank dialog from desktop actions or the mobile shortcut.
+ * @param page Wallet workspace.
+ * @returns Completion of opening the bank form.
+ */
+export async function openBankLink(page: Page): Promise<void> {
+  const menu = page.getByRole('button', { name: 'Thao tác ví nguồn' });
+  const link = page.getByRole('button', {
+    name: 'Liên kết ngân hàng',
+    exact: true,
+  });
+  await expect(menu.or(link)).toBeVisible();
+  if (await menu.isVisible()) await menu.click();
+  await link.click();
 }

@@ -55,9 +55,15 @@ it(
       );
       expect(container.textContent).toContain('Chờ đối soát');
       expect(container.textContent).toContain('Chưa tính vào tổng tài sản');
-      const details = container.querySelector('details.source-review')!;
-      expect(details.hasAttribute('open')).toBe(false);
-      details.setAttribute('open', '');
+      const toggle =
+        container.querySelector<HTMLButtonElement>('.wallet-row-toggle')!;
+      expect(toggle.getAttribute('aria-expanded')).toBe('false');
+      await act(
+        /** Reveal the reconciliation form. @returns No value. */ async () => {
+          toggle.click();
+        },
+      );
+      expect(toggle.getAttribute('aria-expanded')).toBe('true');
       const input = container.querySelector<HTMLInputElement>(
         '.sepay-reconcile-form input',
       )!;
@@ -67,7 +73,7 @@ it(
       const unlink = Array.from(container.querySelectorAll('button')).find(
         /** Finds unlink action. @param button Rendered button. @returns Match flag. */ (
           button,
-        ) => button.textContent === 'Ngắt liên kết',
+        ) => button.textContent?.trim() === 'Ngắt liên kết',
       )!;
       expect(unlink.disabled).toBe(false);
       await act(
@@ -235,8 +241,8 @@ it(
           );
         },
       );
-      const [recoverable, expired] =
-        container.querySelectorAll('.wallet-inbox-row');
+      const recoverable = container.querySelector('.wallet-inbox-row');
+      const expired = container.querySelector('.wallet-expired');
       expect(recoverable?.querySelector('.phase2-badge')?.textContent).toBe(
         'Tiền mặt',
       );
@@ -244,7 +250,7 @@ it(
       expect(recoverable?.querySelector('.ledger-amount')?.textContent).toBe(
         formatMoney(123_456),
       );
-      expect(expired?.textContent).toContain('Ví đã xóa');
+      expect(expired?.textContent).toContain('1 ví đã hết hạn khôi phục');
       expect(expired?.querySelector('.ledger-amount')).toBeNull();
       act(
         /** Opens the restore review. @returns No value. */ () =>

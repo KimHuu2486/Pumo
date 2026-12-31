@@ -2,6 +2,8 @@
 import { test, expect, type Page } from '@playwright/test';
 import {
   cardByHeading,
+  openWallet,
+  openBankLink,
   confirmPreview,
   login,
   pinDemoClock,
@@ -152,9 +154,7 @@ async function reportBreakdownDrilldownAndLegacyFilter({
 
   // 2. Link bank-a and sync to produce an unclassified (pending) expense
   await page.goto('./#/wallets/sources');
-  await page
-    .getByRole('button', { name: 'Liên kết ngân hàng', exact: true })
-    .click();
+  await openBankLink(page);
   await page
     .getByLabel('Tài khoản mẫu', { exact: true })
     .selectOption('bank-a');
@@ -162,7 +162,9 @@ async function reportBreakdownDrilldownAndLegacyFilter({
     .getByRole('button', { name: 'Xem trước liên kết', exact: true })
     .click();
   await confirmPreview(page);
-  await cardByHeading(page, 'Ngân hàng A')
+  await (
+    await openWallet(page, 'Ngân hàng A')
+  )
     .getByRole('button', { name: 'Đồng bộ mô phỏng', exact: true })
     .click();
   await confirmPreview(page);

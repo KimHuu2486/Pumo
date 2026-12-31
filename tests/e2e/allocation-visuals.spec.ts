@@ -1,7 +1,8 @@
 /** Purpose: Verify allocation strip labels, same-color textures and the expense breakdown legend (spec 13.4 points 1-3). */
 import { expect, test, type Page } from '@playwright/test';
 import {
-  cardByHeading,
+  openWallet,
+  chooseCardAction,
   fillExpense,
   login,
   pinDemoClock,
@@ -17,9 +18,11 @@ test.use({
 /** Change a purpose wallet's color through its card menu. @param page Signed-in page. @param name Wallet name. @param color Hex color. @returns Completion after the direct save. */
 async function recolor(page: Page, name: string, color: string): Promise<void> {
   await page.goto('./#/wallets/purposes');
-  await cardByHeading(page, name)
-    .getByRole('button', { name: 'Đổi biểu tượng & màu sắc', exact: true })
-    .click();
+  await chooseCardAction(
+    await openWallet(page, name),
+    `Tùy chọn mục đích ${name}`,
+    'Đổi biểu tượng & màu sắc',
+  );
   await page.getByLabel('Màu nhận diện', { exact: true }).fill(color);
   await page
     .getByRole('button', { name: 'Lưu giao diện', exact: true })

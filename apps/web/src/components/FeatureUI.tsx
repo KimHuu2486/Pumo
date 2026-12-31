@@ -3,6 +3,7 @@ import { useCallback, useRef, useSyncExternalStore } from 'react';
 import type { JSX, KeyboardEvent, ReactNode } from 'react';
 import { useSlidingIndicator } from '../hooks/useSlidingIndicator';
 import { useTabScroll } from '../hooks/useTabScroll';
+import { ActionPopover } from './ActionPopover';
 import { usePageChrome } from './page-chrome-context';
 
 interface HeaderProps {
@@ -83,6 +84,7 @@ export function PageHeader({
 
 export interface TabItem {
   label: string;
+  shortLabel?: string;
   href?: string;
   onClick?: () => void;
   active?: boolean;
@@ -97,7 +99,11 @@ export interface TabItem {
 export function Tabs({
   items,
   label,
+  compactRoutes = false,
+  menuNote,
 }: {
+  compactRoutes?: boolean;
+  menuNote?: ReactNode;
   items: TabItem[];
   label: string;
 }): JSX.Element {
@@ -157,6 +163,24 @@ export function Tabs({
   }
 
   if (!local) {
+    // Keep the current route visible alongside the first two destinations.
+    const selected = Math.max(
+      2,
+      items.findIndex(
+        /** Find the selected route. @param item Route. @returns Active flag. */ (
+          item,
+        ) => Boolean(item.active),
+      ),
+    );
+    const visible =
+      compactRoutes && items.length > 3
+        ? [items[0]!, items[1]!, items[selected]!]
+        : items;
+    const more = items.filter(
+      /** Collect the remaining routes. @param item Route. @returns Whether hidden. */ (
+        item,
+      ) => !visible.includes(item),
+    );
     return (
       <nav
         ref={navRef}
@@ -164,22 +188,60 @@ export function Tabs({
         aria-label={label}
         data-page-tabs=""
       >
-        {items.map(
+        {visible.map(
           /** Renders one route tab anchor. @param item Tab descriptor. @returns Anchor element. */ (
             item,
           ) => (
             <a
               key={item.id ?? item.label}
               href={item.href}
+              aria-label={
+                compactRoutes && item.shortLabel ? item.label : undefined
+              }
               className={item.active ? 'active' : ''}
               aria-current={item.active ? 'page' : undefined}
             >
-              <span>{item.label}</span>
+              <span>
+                {compactRoutes ? (item.shortLabel ?? item.label) : item.label}
+              </span>
               {item.badge !== undefined && Number(item.badge) > 0 && (
                 <span className="tab-badge">{item.badge}</span>
               )}
             </a>
           ),
+        )}
+        {more.length > 0 && (
+          <ActionPopover
+            label="Thêm mục"
+            triggerClassName="tabs-more"
+            closeOnKey={activeKey}
+          >
+            {
+              /** List secondary destinations. @param close Close the menu. @returns Navigation links. */ (
+                close,
+              ) => (
+                <div className="popover-action-list">
+                  {more.map(
+                    /** Render a route and its optional count. @param item Route. @returns A navigation link. */
+                    (item) => (
+                      <a
+                        key={item.href}
+                        href={item.href}
+                        className="popover-action-item"
+                        onClick={close}
+                      >
+                        {item.label}
+                        {Number(item.badge) > 0 && (
+                          <span className="tab-badge">{item.badge}</span>
+                        )}
+                      </a>
+                    ),
+                  )}
+                  {menuNote}
+                </div>
+              )
+            }
+          </ActionPopover>
         )}
         <span
           className="tab-indicator"
