@@ -12,12 +12,7 @@ import { ActionPopover } from '../../components/ActionPopover';
 import { Icon } from '../../components/Button';
 import { walletIcon } from './wallet-helpers';
 import type { Wallet } from './wallet-types';
-
-import { bankLogo, bankInitials } from './bank-logo';
-const artwork = import.meta.glob<string>(
-  '../../assets/wallet-logos/*.{png,ico}',
-  { eager: true, query: '?url', import: 'default' },
-);
+import { walletInitials } from './wallet-initials';
 
 interface WalletRowProps {
   wallet: Wallet;
@@ -54,9 +49,7 @@ export function WalletRow({
 }: WalletRowProps): ReactElement {
   const id = useId();
   const [open, setOpen] = useState(focused);
-  const logo = bankLogo(wallet);
-  const image = logo && artwork[`../../assets/wallet-logos/${logo}`];
-  const [failedLogo, setFailedLogo] = useState<string>();
+  const initials = walletInitials(wallet);
   const paused = wallet.kind !== 'manual' && !wallet.active;
   return (
     <article
@@ -98,20 +91,9 @@ export function WalletRow({
             }
           >
             <span className="wallet-icon-pill">
-              {image && logo !== failedLogo ? (
-                <img
-                  className="wallet-bank-logo"
-                  alt=""
-                  src={image}
-                  data-logo={logo}
-                  onError={
-                    /** Restore standard bank icon if unavailable. @returns Nothing. */ () =>
-                      setFailedLogo(logo)
-                  }
-                />
-              ) : logo ? (
+              {initials ? (
                 <span className="wallet-initials" aria-hidden="true">
-                  {bankInitials(logo)}
+                  {initials}
                 </span>
               ) : (
                 <Icon name={walletIcon(wallet.icon)} />

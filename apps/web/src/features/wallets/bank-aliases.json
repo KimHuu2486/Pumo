@@ -1,0 +1,211 @@
+{
+  "ICB": ["ICB", "VietinBank", "970415", "CTG", "Công thương Việt Nam"],
+  "VCB": [
+    "VCB",
+    "Vietcombank",
+    "970436",
+    "Ngoại thương",
+    "Ngoại Thương Việt Nam"
+  ],
+  "BIDV": [
+    "BIDV",
+    "970418",
+    "Đầu tư và Phát triển",
+    "Đầu tư và Phát triển Việt Nam"
+  ],
+  "VBA": [
+    "VBA",
+    "Agribank",
+    "970405",
+    "VBARD",
+    "Nông nghiệp và Phát triển Nông thôn Việt Nam"
+  ],
+  "OCB": ["OCB", "970448", "Phương Đông"],
+  "MB": ["MB", "MBBank", "970422", "MB Bank", "Quân đội"],
+  "TCB": ["TCB", "Techcombank", "970407", "Kỹ thương", "Kỹ thương Việt Nam"],
+  "ACB": ["ACB", "970416", "Á Châu"],
+  "VPB": ["VPB", "VPBank", "970432", "Việt Nam Thịnh Vượng"],
+  "TPB": ["TPB", "TPBank", "970423", "Tiên Phong"],
+  "STB": ["STB", "Sacombank", "970403", "Sài Gòn Thương Tín"],
+  "HDB": [
+    "HDB",
+    "HDBank",
+    "970437",
+    "HD Bank",
+    "Phát triển Thành phố Hồ Chí Minh"
+  ],
+  "BV": [
+    "VCCB",
+    "VietCapitalBank",
+    "970454",
+    "BVBank",
+    "Bản Việt",
+    "BanVietBank"
+  ],
+  "SCB": ["SCB", "970429", "Sài Gòn"],
+  "VIB": ["VIB", "970441", "Quốc tế Việt Nam"],
+  "SHB": ["SHB", "970443", "Sài Gòn - Hà Nội"],
+  "EIB": ["EIB", "Eximbank", "970431", "Xuất Nhập khẩu Việt Nam"],
+  "MSB": ["MSB", "970426", "Hàng Hải"],
+  "CAKE": ["CAKE", "546034", "Cake by VPBank"],
+  "UB": ["Ubank", "546035"],
+  "TIMO": [
+    "TIMO",
+    "Timo",
+    "963388",
+    "Timo by Ban Viet Bank",
+    "số Timo by Ban Viet Bank (Timo by Ban Viet Bank)"
+  ],
+  "SGB": ["SGICB", "SaigonBank", "970400", "Sài Gòn Công Thương"],
+  "BAB": ["BAB", "BacABank", "970409", "Bắc Á"],
+  "PVCB": ["PVCB", "PVcomBank", "970412", "Đại Chúng Việt Nam"],
+  "PVDB": ["PVDB", "PVcomBank Pay", "971133", "số PVcomBank"],
+  "MBV": ["MBV", "970414", "OceanBank", "OJB", "MBV Bank", "Việt Nam Hiện Đại"],
+  "NCB": ["NCB", "970419", "Quốc Dân"],
+  "SHIN": ["SHBVN", "ShinhanBank", "970424", "Shinhan", "Shinhan Việt Nam"],
+  "ABB": ["ABB", "ABBANK", "970425", "An Bình"],
+  "VAB": ["VAB", "VietABank", "970427", "Việt Á"],
+  "NAB": ["NAB", "NamABank", "970428", "Nam Á"],
+  "PGB": ["PGB", "PGBank", "970430", "Thịnh vượng và Phát triển"],
+  "VB": ["VIETBANK", "VietBank", "970433", "Việt Nam Thương Tín"],
+  "BVB": ["BVB", "BaoVietBank", "970438", "Bảo Việt"],
+  "SEAB": ["SEAB", "SeABank", "970440", "SeA Bank", "Đông Nam Á"],
+  "COOP": ["COOPBANK", "970446", "Hợp tác xã Việt Nam"],
+  "LPB": [
+    "LPB",
+    "LPBank",
+    "970449",
+    "LienVietPostBank",
+    "Bưu điện Liên Việt",
+    "Lộc Phát Việt Nam"
+  ],
+  "KLB": ["KLB", "KienLongBank", "970452", "Kiên Long"],
+  "KB": ["KBank", "668888", "KasikornBank", "Đại chúng TNHH Kasikornbank"],
+  "KEB": [
+    "KEBHANAHN",
+    "970467",
+    "KEB Hana",
+    "Hana Bank",
+    "KEB Hana – Chi nhánh Hà Nội",
+    "KEBHANAHCM",
+    "KEBHanaHCM",
+    "970466",
+    "KEB Hana – Chi nhánh Thành phố Hồ Chí Minh"
+  ],
+  "CUB": [
+    "CUBHCM",
+    "168999",
+    "Cathay United Bank",
+    "Cathay United Bank – Chi nhánh Hồ Chí Minh"
+  ],
+  "TNEX": ["TNEX", "963326"],
+  "VBSP": ["VBSP", "999888", "NHCSXH", "Chính sách Xã hội"],
+  "ICBC": [
+    "ICBC",
+    "963669",
+    "Công thương Trung Quốc – Chi nhánh thành phố Hà Nội"
+  ],
+  "ESUN": [
+    "ESUN",
+    "963686",
+    "Thương mại TNHH E.SUN – Chi nhánh Đồng Nai (ESUNBANK)"
+  ],
+  "BSP": ["BSP", "970465", "SinoPac - Chi nhánh Thành phố Hồ Chí Minh"],
+  "BOC": [
+    "BOCHK",
+    "963688",
+    "Bank of China",
+    "Bank of China (Hong Kong) Limited – Chi nhánh Hồ Chí Minh"
+  ],
+  "BNP": [
+    "BNP HN",
+    "963668",
+    "BNP Paribas",
+    "BNP Paribas – Chi nhánh Hà Nội",
+    "BNP HCM",
+    "963666",
+    "BNP Paribas – Chi nhánh Thành phố Hồ Chí Minh"
+  ],
+  "BIDC": [
+    "BIDC",
+    "555666",
+    "Đầu Tư Và Phát Triển Campuchia - Chi nhánh Hà Nội"
+  ],
+  "IVB": ["IVB", "IndovinaBank", "970434", "TNHH Indovina"],
+  "VCN": ["CBB", "CBBank", "970444", "VCBNeo", "CB Bank", "Vietcombank Neo"],
+  "CIMB": ["CIMB", "422589", "CIMB Việt Nam"],
+  "DBS": ["DBS", "DBSBank", "796500"],
+  "VK": [
+    "Vikki",
+    "970406",
+    "DongABank",
+    "Đông Á",
+    "Vikki Bank",
+    "DAB",
+    "TNHH Một thành viên số Vikki"
+  ],
+  "GPB": [
+    "GPB",
+    "GPBank",
+    "970408",
+    "GP Bank",
+    "Thương mại TNHH MTV Dầu Khí Toàn Cầu"
+  ],
+  "HLB": [
+    "HLBVN",
+    "HongLeong",
+    "970442",
+    "Hong Leong Bank",
+    "Hong Leong Việt Nam"
+  ],
+  "HSBC": ["HSBC", "458761", "HSBC (Việt Nam)"],
+  "IBK": [
+    "IBK - HN",
+    "IBKHN",
+    "970455",
+    "IBK",
+    "Công nghiệp Hàn Quốc - Chi nhánh Hà Nội",
+    "IBK - HCM",
+    "IBKHCM",
+    "970456",
+    "Công nghiệp Hàn Quốc - Chi nhánh TP. Hồ Chí Minh"
+  ],
+  "CITI": [
+    "CITIBANK",
+    "Citibank",
+    "533948",
+    "Citi",
+    "Citibank, N.A. - Chi nhánh Hà Nội"
+  ],
+  "NHB": ["NHB HN", "Nonghyup", "801011", "Nonghyup - Chi nhánh Hà Nội"],
+  "PBVN": ["PBVN", "PublicBank", "970439", "Public Việt Nam"],
+  "SCVN": [
+    "SCVN",
+    "StandardChartered",
+    "970410",
+    "Standard Chartered Bank",
+    "Standard Chartered Bank Việt Nam"
+  ],
+  "UOB": [
+    "UOB",
+    "UnitedOverseas",
+    "970458",
+    "United Overseas Bank",
+    "United Overseas - Chi nhánh TP. Hồ Chí Minh"
+  ],
+  "VRB": ["VRB", "970421", "Việt Nga", "Liên doanh Việt - Nga"],
+  "WVN": ["WVN", "Woori", "970457", "Woori Bank", "Woori Việt Nam"],
+  "KBB": [
+    "KBHN",
+    "KookminHN",
+    "970462",
+    "KB Kookmin Bank",
+    "Kookmin",
+    "Kookmin Bank",
+    "Kookmin - Chi nhánh Hà Nội",
+    "KBHCM",
+    "KookminHCM",
+    "970463",
+    "Kookmin - Chi nhánh Thành phố Hồ Chí Minh"
+  ]
+}

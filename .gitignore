@@ -40,6 +40,3 @@ TestResults/
 
 # Vite PWA dev output
 apps/web/dev-dist/
-
-# Deployment-specific licensed wallet artwork
-/apps/web/src/assets/wallet-logos/
