@@ -53,13 +53,13 @@ public sealed class PumiZaloBotTests
                 new PumiNamedOption(Guid.NewGuid(), "MBbank", "source", 500_000)
             ]);
 
-        var prompt = ZaloBotReplyFormatter.FormatDraftPrompt(draft);
-        Assert.Contains("30.000 đ", prompt);
+        var prompt = BotReplyFormatter.FormatDraftPrompt(draft);
+        Assert.Contains("30.000 ₫", prompt);
         Assert.Contains("1. Tiền mặt", prompt);
         Assert.Contains("2. MBbank", prompt);
         Assert.Contains("ok 1", prompt);
 
-        var saved = ZaloBotReplyFormatter.FormatSavedConfirmation(draft, "MBbank");
+        var saved = BotReplyFormatter.FormatSavedConfirmation(draft, "MBbank");
         Assert.Contains("Đã lưu giao dịch", saved);
         Assert.Contains("MBbank", saved);
     }
@@ -314,7 +314,7 @@ public sealed class PumiZaloBotTests
         // Expense message creates pending draft with numbered wallet choices
         await service.HandleWebhookMessageAsync(new ZaloBotIncomingMessage("m-exp-1", "chat-1", "private", "z-1", "Thức", "Chi ăn sáng 30k"));
         var draftPrompt = fakeBot.SentMessages.Last().Text;
-        Assert.Contains("30.000 đ", draftPrompt);
+        Assert.Contains("30.000 ₫", draftPrompt);
         Assert.Contains("ok 1", draftPrompt);
 
         // Duplicate message_id replay is ignored idempotently

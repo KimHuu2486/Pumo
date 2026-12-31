@@ -101,7 +101,7 @@ internal sealed partial class PumiToolbox
 
         NoteTruncation(output, goals.Length, "mục tiêu");
         return output.Done(Math.Min(goals.Length, MaxRows), (PumiInteractionKind.BalanceQuery,
-            new PumiAssistantResponse("answer", string.Join(" ", lines), 0, Visual: PumiVisuals.Goals(goals))));
+            new PumiAssistantResponse("answer", string.Join("\n", lines), 0, Visual: PumiVisuals.Goals(goals))));
     }
 
     private static string BuildShortForecast(PumiAnswerPayload payload)
@@ -114,7 +114,7 @@ internal sealed partial class PumiToolbox
         var warnings = PumiMessageFormatter.BuildInsights(payload.Forecasts ?? [], includeSafeDaily: false)
             .Where(i => i.Status is "overspend" or "runway-low")
             .Select(i => i.Message);
-        return string.Join(" ", new[] { $"{string.Join(", ", lines)}." }.Concat(warnings));
+        return string.Join("\n\n", warnings.Prepend(string.Join("\n", lines)));
     }
 
     private static void AddForecast(Output output, PumiWalletBalanceFact item, long remaining, PumiAnswerPayload payload)

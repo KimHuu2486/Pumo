@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using Pumo.Ledger;
 using Pumo.Planning;
+using static Pumo.Pumi.PumiMessageFormatter;
 
 namespace Pumo.Pumi;
 
@@ -26,10 +27,10 @@ internal static class BotQuickCommands
 
         var total = active.Sum(w => w.ConfirmedBalanceVnd ?? w.BalanceVnd);
         var sb = new StringBuilder();
-        sb.Append("💰 Tổng số dư ví nguồn: ").Append(FormatVnd(total));
+        sb.Append("💰 Tổng số dư ví nguồn: ").Append(FormatVnd(total)).Append('\n');
         foreach (var w in active.Take(10))
         {
-            sb.Append("\n• ").Append(w.Name).Append(": ").Append(FormatVnd(w.ConfirmedBalanceVnd ?? w.BalanceVnd));
+            sb.Append("\n• ").Append(BotReplyFormatter.SingleLine(w.Name)).Append(" · ").Append(FormatVnd(w.ConfirmedBalanceVnd ?? w.BalanceVnd));
         }
 
         if (active.Count > 10)
@@ -75,27 +76,19 @@ internal static class BotQuickCommands
 
         var sb = new StringBuilder();
         sb.Append($"📊 Ngân sách kỳ {start} – {end}");
-        sb.Append($"\nĐã chi: {FormatVnd(totalSpent)} / {FormatVnd(totalAllocated)} ({pct}%)");
+        sb.Append($"\n\nĐã chi: {FormatVnd(totalSpent)} / {FormatVnd(totalAllocated)} ({pct}%)");
         sb.Append(totalRemaining < 0
             ? $"\nVượt ngân sách: {FormatVnd(-totalRemaining)}"
             : $"\nCòn lại: {FormatVnd(totalRemaining)}");
-        sb.Append('\n');
+        sb.Append("\n\nTheo ví mục đích");
 
         foreach (var line in budgeted.Take(10))
         {
-            var name = purposeNames.GetValueOrDefault(line.PurposeId, "Ví mục đích");
-            if (line.RemainingVnd < 0)
-            {
-                sb.Append($"\n🚨 {name}: {FormatVnd(line.SpentVnd)} / {FormatVnd(line.AllocatedVnd)} (vượt {FormatVnd(-line.RemainingVnd)})");
-            }
-            else if (line.SpentVnd * 100m / line.AllocatedVnd >= 80m)
-            {
-                sb.Append($"\n⚠️ {name}: {FormatVnd(line.SpentVnd)} / {FormatVnd(line.AllocatedVnd)} (còn {FormatVnd(line.RemainingVnd)})");
-            }
-            else
-            {
-                sb.Append($"\n• {name}: {FormatVnd(line.SpentVnd)} / {FormatVnd(line.AllocatedVnd)} (còn {FormatVnd(line.RemainingVnd)})");
-            }
+            var name = BotReplyFormatter.SingleLine(purposeNames.GetValueOrDefault(line.PurposeId, "Ví mục đích"));
+            var marker = line.RemainingVnd < 0 ? "🚨"
+                : line.SpentVnd * 100m / line.AllocatedVnd >= 80m ? "⚠️" : "•";
+            var status = line.RemainingVnd < 0 ? $"vượt {FormatVnd(-line.RemainingVnd)}" : $"còn {FormatVnd(line.RemainingVnd)}";
+            sb.Append($"\n{marker} {name} · {status}\n   Đã chi {FormatVnd(line.SpentVnd)} / {FormatVnd(line.AllocatedVnd)}");
         }
 
         if (budgeted.Count > 10)
@@ -104,12 +97,6 @@ internal static class BotQuickCommands
         }
 
         return sb.ToString();
-    }
-
-    private static string FormatVnd(long amount)
-    {
-        var formatted = amount.ToString("#,0", CultureInfo.InvariantCulture).Replace(',', '.');
-        return $"{formatted} ₫";
     }
 
     internal static string NormalizeSlashCommand(string lower)

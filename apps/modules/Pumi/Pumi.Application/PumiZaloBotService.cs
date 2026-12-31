@@ -69,8 +69,7 @@ public sealed partial class PumiZaloBotService(
     private const string UnlinkedGuidance =
         "Bạn chưa kết nối tài khoản Pumo.\nMở Pumo → Cài đặt → Trợ lý Pumi trên Zalo → Tạo mã kết nối, rồi gửi /ketnoi <MÃ> vào đây.";
 
-    private const string LinkedHelp =
-        "Bạn có thể nhắn tự nhiên với Pumi, ví dụ:\n• Ăn sáng 30k\n• Đổ xăng 50k\n• Ví tiền mặt còn bao nhiêu?\n\nLệnh nhanh:\n• /sodu — xem số dư các ví nguồn\n• /ngansach — xem ngân sách kỳ hiện tại\n• /moi — bắt đầu hội thoại mới\n• /luot — xem lượt dùng hôm nay\n• /ngat — ngắt kết nối Zalo";
+    private static readonly string LinkedHelp = BotReplyFormatter.Help("Zalo");
 
     /// <summary>Returns the authenticated user's Zalo Pumi Bot pairing status.</summary>
     public async Task<ZaloBotStatusResponse> GetStatusAsync(Guid userId, CancellationToken ct = default)
@@ -250,7 +249,7 @@ public sealed partial class PumiZaloBotService(
                 : await BotQuickCommands.BudgetAsync(link.UserId, ledger, planning, ct);
             link.LastInteractionAt = clock.GetUtcNow();
             await UpdateLinkAsync(link, ct, activityOnly: true);
-            return ZaloBotReplyFormatter.Truncate(reply);
+            return BotReplyFormatter.Truncate(reply);
         }
 
         if (link.PendingDraftId is Guid pendingDraftId)
@@ -400,7 +399,7 @@ public sealed partial class PumiZaloBotService(
 
         if (!sourceWalletId.HasValue)
         {
-            return ZaloBotReplyFormatter.FormatDraftPrompt(draft);
+            return BotReplyFormatter.FormatDraftPrompt(draft);
         }
 
         var occurredDate = draft.OccurredDate ?? BusinessCalendar.Today(clock);
@@ -424,7 +423,7 @@ public sealed partial class PumiZaloBotService(
             await UpdateLinkAsync(link, ct);
 
             var walletName = wallets.FirstOrDefault(w => w.Id == sourceWalletId.Value)?.Name;
-            return ZaloBotReplyFormatter.FormatSavedConfirmation(confirmed, walletName);
+            return BotReplyFormatter.FormatSavedConfirmation(confirmed, walletName);
         }
         catch (DraftRuleException ex)
         {
@@ -461,11 +460,11 @@ public sealed partial class PumiZaloBotService(
         {
             link.PendingDraftId = draft.Id;
             await UpdateLinkAsync(link, ct);
-            return ZaloBotReplyFormatter.FormatDraftPrompt(draft, response.Message);
+            return BotReplyFormatter.FormatDraftPrompt(draft, response.Message);
         }
 
         await UpdateLinkAsync(link, ct);
-        return ZaloBotReplyFormatter.FormatAssistantReply(response);
+        return BotReplyFormatter.FormatAssistantReply(response);
     }
 
     private Task UpdateLinkAsync(ZaloBotLink link, CancellationToken ct, bool reset = false, bool activityOnly = false) =>
@@ -501,129 +500,4 @@ public sealed partial class PumiZaloBotService(
 
     [GeneratedRegex(@"^(?:ok|xác\s+nhận|xac\s+nhan|lưu|luu|đồng\s+ý|dong\s+y)(?:\s+(?<idx>\d{1,2}))?\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 250)]
     private static partial Regex ConfirmCommandPattern();
-}
-
-/// <summary>Formats Pumi drafts and assistant responses into concise Vietnamese plain text for Zalo chat.</summary>
-public static class ZaloBotReplyFormatter
-{
-    internal const int MaxLength = 1800;
-    private static readonly CultureInfo ViCulture = CultureInfo.GetCultureInfo("vi-VN");
-
-    /// <summary>Formats an integer VND amount using Vietnamese thousand separators.</summary>
-    public static string FormatVnd(long amount) =>
-        $"{amount.ToString("#,##0", ViCulture)} đ";
-
-    /// <summary>Formats a recognized transaction draft with confirmation instructions.</summary>
-    public static string FormatDraftPrompt(DraftSummary draft, string? fallbackMessage = null)
-    {
-        var kind = draft.IsExpense switch
-        {
-            true => "Chi",
-            false => "Thu",
-            null => "Giao dịch"
-        };
-        var amount = draft.AmountVnd.HasValue ? FormatVnd(draft.AmountVnd.Value) : "chưa rõ số tiền";
-        var sb = new StringBuilder();
-        sb.Append($"📝 Pumi nhận diện: {kind} {amount}");
-        if (!string.IsNullOrWhiteSpace(draft.Note))
-        {
-            sb.Append($" — {draft.Note.Trim()}");
-        }
-        if (draft.OccurredDate.HasValue)
-        {
-            sb.Append($"\nNgày: {draft.OccurredDate.Value:dd/MM/yyyy}");
-        }
-
-        if (!draft.AmountVnd.HasValue || !draft.IsExpense.HasValue)
-        {
-            if (!string.IsNullOrWhiteSpace(fallbackMessage))
-            {
-                sb.Append('\n').Append(fallbackMessage.Trim());
-            }
-            sb.Append("\nBạn mở Pumo Web để bổ sung trước khi lưu, hoặc trả lời \"hủy\".");
-            return Truncate(sb.ToString());
-        }
-
-        if (draft.SourceWalletId is Guid selectedId &&
-            draft.CandidateSourceWallets?.FirstOrDefault(w => w.Id == selectedId) is { } selectedWallet)
-        {
-            sb.Append($"\nVí: {selectedWallet.Name}");
-            sb.Append("\nTrả lời \"ok\" để lưu hoặc \"hủy\" để bỏ qua.");
-            return Truncate(sb.ToString());
-        }
-
-        var wallets = draft.CandidateSourceWallets;
-        if (wallets is { Count: > 1 })
-        {
-            sb.Append("\nChọn ví nguồn:");
-            var limit = Math.Min(wallets.Count, 10);
-            for (var i = 0; i < limit; i++)
-            {
-                sb.Append($"\n{i + 1}. {wallets[i].Name}");
-            }
-            sb.Append("\nTrả lời \"ok 1\" (theo số thứ tự ví) để lưu hoặc \"hủy\" để bỏ qua.");
-            return Truncate(sb.ToString());
-        }
-
-        if (wallets is { Count: 1 })
-        {
-            sb.Append($"\nVí: {wallets[0].Name}");
-        }
-        sb.Append("\nTrả lời \"ok\" để lưu hoặc \"hủy\" để bỏ qua.");
-        return Truncate(sb.ToString());
-    }
-
-    /// <summary>Formats a non-draft Pumi assistant response into concise Vietnamese chat text.</summary>
-    public static string FormatAssistantReply(PumiAssistantResponse response)
-    {
-        var sb = new StringBuilder();
-        var message = string.IsNullOrWhiteSpace(response.Message) ? "Pumi chưa có câu trả lời phù hợp." : response.Message.Trim();
-        sb.Append(message);
-
-        if (response.Answer?.Wallets is { Count: > 0 } wallets)
-        {
-            var limit = Math.Min(wallets.Count, 6);
-            for (var i = 0; i < limit; i++)
-            {
-                var w = wallets[i];
-                var value = w.BalanceVnd ?? w.RemainingVnd;
-                if (value.HasValue)
-                {
-                    sb.Append($"\n• {w.Name}: {FormatVnd(value.Value)}");
-                }
-            }
-        }
-
-        if (response.Compare is { } cmp)
-        {
-            sb.Append($"\n• {cmp.FirstFrom:dd/MM}-{cmp.FirstTo:dd/MM}: {FormatVnd(cmp.FirstExpenseVnd)}");
-            sb.Append($"\n• {cmp.SecondFrom:dd/MM}-{cmp.SecondTo:dd/MM}: {FormatVnd(cmp.SecondExpenseVnd)}");
-        }
-
-        if (response.Suggestion is { SuggestedAmountVnd: > 0 } s && !string.IsNullOrWhiteSpace(s.TargetPurposeName))
-        {
-            sb.Append($"\nGợi ý: {FormatVnd(s.SuggestedAmountVnd.Value)} cho {s.TargetPurposeName}");
-        }
-
-        sb.Append($"\n({response.UsageToday}/15 lượt hôm nay)");
-        return Truncate(sb.ToString());
-    }
-
-    /// <summary>Formats a confirmation message after saving a draft transaction to Ledger.</summary>
-    public static string FormatSavedConfirmation(DraftSummary draft, string? walletName)
-    {
-        var kind = draft.IsExpense == false ? "Thu" : "Chi";
-        var amount = draft.AmountVnd.HasValue ? FormatVnd(draft.AmountVnd.Value) : "";
-        var wallet = string.IsNullOrWhiteSpace(walletName) ? "" : $" ({walletName})";
-        var note = string.IsNullOrWhiteSpace(draft.Note) ? "" : $" — {draft.Note.Trim()}";
-        return Truncate($"✅ Đã lưu giao dịch: {kind} {amount}{wallet}{note}");
-    }
-
-    internal static string Truncate(string text)
-    {
-        if (text.Length <= MaxLength) return text;
-        var end = MaxLength - 1;
-        if (char.IsHighSurrogate(text[end - 1])) end--;
-        return string.Concat(text.AsSpan(0, end), "…");
-    }
 }

@@ -596,7 +596,7 @@ export function comparePumi(
         : purposeId
           ? 'mục đích đã chọn'
           : 'toàn bộ ví';
-  return `Kỳ đầu ${money(facts.firstExpenseVnd)}; kỳ sau ${money(facts.secondExpenseVnd)}; chênh lệch ${money(facts.differenceVnd)}.${facts.baseIsZero ? ' Kỳ gốc bằng 0, không tính tỷ lệ.' : ` Biến động ${(facts.changePercent ?? 0).toFixed(1)}%.`} ${contributions ? `Đóng góp theo nhóm: ${contributions}.` : 'Chưa có khoản chi trong hai khoảng, chưa đủ dữ liệu nhận định xu hướng.'} Cùng phạm vi ${scopeDesc}; đã loại chuyển nội bộ.`;
+  return `• Kỳ đầu ${money(facts.firstExpenseVnd)}\n• Kỳ sau ${money(facts.secondExpenseVnd)}\n\nChênh lệch ${money(facts.differenceVnd)}.${facts.baseIsZero ? ' Kỳ gốc bằng 0, không tính tỷ lệ.' : ` Biến động ${(facts.changePercent ?? 0).toFixed(1)}%.`} ${contributions ? `Đóng góp theo nhóm: ${contributions}.` : 'Chưa có khoản chi trong hai khoảng, chưa đủ dữ liệu nhận định xu hướng.'} Cùng phạm vi ${scopeDesc}; đã loại chuyển nội bộ.`;
 }
 
 /** Formats YYYY-MM-DD into Vietnamese dd/MM/yyyy date notation.
@@ -648,7 +648,7 @@ export function formatAnswerFromPayload(answer: ApiPumiAnswerDto): string {
       return `${answer.scopeLabel} (${rangeLabel}): Không phát sinh giao dịch trong phạm vi đã chọn.`;
     }
     const parts = [
-      `${answer.scopeLabel} (${rangeLabel}): Tổng thu ${money(inc)}, tổng chi ${money(exp)} (đã loại chuyển nội bộ).`,
+      `${answer.scopeLabel} (${rangeLabel})\n• Tổng thu ${money(inc)}\n• Tổng chi ${money(exp)}\n\nĐã loại chuyển nội bộ.`,
     ];
     if (answer.unclassifiedExpenseVnd > 0 || answer.goalExpenseVnd > 0) {
       parts.push(
@@ -658,7 +658,7 @@ export function formatAnswerFromPayload(answer: ApiPumiAnswerDto): string {
     if (answer.hasUnknownData && answer.unknownReason) {
       parts.push(answer.unknownReason);
     }
-    return parts.join(' ');
+    return parts.join('\n');
   }
 
   if (answer.wallets.length === 0) {
@@ -683,13 +683,14 @@ export function formatAnswerFromPayload(answer: ApiPumiAnswerDto): string {
       return `${w.name}: ${money(w.balanceVnd ?? 0)}${timeNote}.`;
     },
   );
-  let text = walletParts.join(' ');
+  let text =
+    walletParts.length > 1 ? '• ' + walletParts.join('\n• ') : walletParts[0]!;
   if (
     answer.hasUnknownData &&
     answer.unknownReason &&
     !text.includes(answer.unknownReason)
   ) {
-    text = `${text} ${answer.unknownReason}`;
+    text = `${text}\n\n${answer.unknownReason}`;
   }
   return text;
 }
@@ -703,7 +704,7 @@ export function formatCompareFromPayload(compare: ApiPumiCompareDto): string {
   const secondRange = `${formatIsoDateVi(compare.secondFrom)}–${formatIsoDateVi(compare.secondTo)}`;
   const diffSign = compare.differenceVnd > 0 ? '+' : '';
   const parts = [
-    `Phạm vi: ${compare.scopeLabel}, đã loại chuyển nội bộ. Kỳ đầu (${firstRange}) chi ${money(compare.firstExpenseVnd)}; kỳ sau (${secondRange}) chi ${money(compare.secondExpenseVnd)}; chênh lệch ${diffSign}${money(compare.differenceVnd)}.`,
+    `Phạm vi: ${compare.scopeLabel}, đã loại chuyển nội bộ.\n• Kỳ đầu (${firstRange}) chi ${money(compare.firstExpenseVnd)}\n• Kỳ sau (${secondRange}) chi ${money(compare.secondExpenseVnd)}\n\nChênh lệch ${diffSign}${money(compare.differenceVnd)}.`,
     compare.baseIsZero
       ? 'Kỳ gốc bằng 0 nên chỉ nêu chênh lệch bằng tiền, không tính tỷ lệ phần trăm.'
       : `Biến động ${compare.changePercent !== null ? compare.changePercent.toFixed(1) : '0.0'}%.`,
@@ -716,8 +717,8 @@ export function formatCompareFromPayload(compare: ApiPumiCompareDto): string {
           c,
         ) => `${c.name}: ${c.deltaVnd > 0 ? '+' : ''}${money(c.deltaVnd)}`,
       )
-      .join('; ');
-    parts.push(`Các khoản đóng góp chính: ${top}.`);
+      .join('\n• ');
+    parts.push(`Các khoản đóng góp chính\n• ${top}`);
   }
   if (compare.unclassifiedExpenseVnd > 0 || compare.goalExpenseVnd > 0) {
     parts.push(
@@ -727,7 +728,7 @@ export function formatCompareFromPayload(compare: ApiPumiCompareDto): string {
   if (compare.hasIncompleteData && compare.incompleteReason) {
     parts.push(compare.incompleteReason);
   }
-  return parts.join(' ').trim();
+  return parts.join('\n').trim();
 }
 
 /** Formats an authoritative U505 budget suggestion strictly from typed backend fields.
@@ -743,5 +744,5 @@ export function formatSuggestionFromPayload(
   const source = suggestion.fromPurposeId
     ? `từ phần chưa chi của ${suggestion.fromPurposeName ?? ''}`
     : 'từ tiền chưa phân bổ';
-  return `Gợi ý điều chỉnh ${money(suggestion.suggestedAmountVnd ?? 0)} ${source} sang ${suggestion.targetPurposeName ?? ''}. Căn cứ: ${suggestion.basis} Mở Phân bổ để kiểm tra và xác nhận.`;
+  return `Gợi ý điều chỉnh ${money(suggestion.suggestedAmountVnd ?? 0)} ${source} sang ${suggestion.targetPurposeName ?? ''}.\n\nCăn cứ: ${suggestion.basis}\n\nMở Phân bổ để kiểm tra và xác nhận.`;
 }

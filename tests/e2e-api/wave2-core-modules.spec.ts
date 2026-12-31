@@ -376,7 +376,9 @@ test.describe(
           .getByLabel('Yêu cầu của bạn')
           .fill('Ví Tiền mặt còn bao nhiêu?');
         await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
-        await expect(page.getByText(/Tiền mặt.*₫/).first()).toBeVisible();
+        await expect(page.locator('.pumi-reply').last()).toContainText(
+          /Tiền mặt.*₫/,
+        );
         await expect(page.getByLabel('Dữ kiện tài chính')).toContainText(
           'Tiền mặt',
         );
@@ -662,11 +664,12 @@ test.describe(
         await ask(
           'Kỳ 01/10/2026–05/10/2026: tiền vào 200.000 ₫, tiền ra 500.000 ₫.',
         );
-        await expect(
-          turn.getByText(
-            /10\/11\/2026–10\/11\/2026\): Tổng thu 500\.000 ₫, tổng chi 200\.000 ₫/,
-          ),
-        ).toBeVisible();
+        const reply = turn.locator('.pumi-reply');
+        await expect(reply).toContainText('10/11/2026–10/11/2026');
+        await expect(reply.getByRole('listitem')).toHaveText([
+          'Tổng thu 500.000 ₫',
+          'Tổng chi 200.000 ₫',
+        ]);
         await expect(page.getByText(/tiền vào 200\.000/)).toHaveCount(0);
         await expect(page.getByText(/01\/10\/2026/)).toHaveCount(0);
       },

@@ -624,7 +624,7 @@ public sealed class PumiUseCasesTests
         fakeAi.NextNarration = "10/11/2026–10/11/2026: Tổng thu 500.000 ₫, tổng chi 2.000.000 ₫.";
         var cfRes = await assistant.QueryAsync(UserA, Guid.NewGuid(), "Tổng thu chi ngày 10/11", default);
         Assert.Contains("Tổng thu 2.000.000", cfRes.Message, StringComparison.Ordinal);
-        Assert.Contains("tổng chi 500.000", cfRes.Message, StringComparison.Ordinal);
+        Assert.Contains("Tổng chi 500.000", cfRes.Message, StringComparison.Ordinal);
 
         // 2) Reversed comparison direction -> must fall back to authoritative upward change
         fakeAi.NextIntent = new PumiAiIntentResult("compare", FirstFrom: new DateOnly(2026, 11, 1), FirstTo: new DateOnly(2026, 11, 5), SecondFrom: new DateOnly(2026, 11, 6), SecondTo: new DateOnly(2026, 11, 10));
@@ -845,7 +845,7 @@ public sealed class PumiUseCasesTests
         fakeAi.NextNarration = "Từ 10/11/2026–10/11/2026: tiền vào 200.000 ₫, tiền ra 500.000 ₫.";
         var cfRes = await assistant.QueryAsync(UserA, reqSwap, "Tổng thu chi ngày 10/11", default);
         Assert.Contains("Tổng thu 500.000", cfRes.Message, StringComparison.Ordinal);
-        Assert.Contains("tổng chi 200.000", cfRes.Message, StringComparison.Ordinal);
+        Assert.Contains("Tổng chi 200.000", cfRes.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("tiền vào 200.000", cfRes.Message, StringComparison.OrdinalIgnoreCase);
 
         // 2) Wrong period date string from Gemini stub ("01/10/2026–05/10/2026") MUST NOT appear in answer
@@ -872,7 +872,7 @@ public sealed class PumiUseCasesTests
 
         var replay = await assistant.QueryAsync(UserA, poisonedReqId, "Tổng thu chi ngày 10/11 replay", default);
         Assert.Contains("Tổng thu 500.000", replay.Message, StringComparison.Ordinal);
-        Assert.Contains("tổng chi 200.000", replay.Message, StringComparison.Ordinal);
+        Assert.Contains("Tổng chi 200.000", replay.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("tiền vào 200.000", replay.Message, StringComparison.OrdinalIgnoreCase);
     }
 

@@ -79,13 +79,10 @@ public sealed partial class PumiTelegramBotService(
     IPlanningQueryFacade? planning = null,
     TelegramGroupExpenseService? groupExpenses = null)
 {
-    private const int MaxInlineWalletButtons = 6;
-
     private const string UnlinkedGuidance =
         "Bạn chưa kết nối tài khoản Pumo.\nMở Pumo → Cài đặt → Trợ lý Pumi trên Telegram → Tạo mã kết nối, rồi bấm nút mở Telegram hoặc gửi /start <MÃ> vào đây.";
 
-    private const string LinkedHelp =
-        "Bạn có thể nhắn tự nhiên với Pumi, ví dụ:\n• Chi ăn sáng 30k\n• Chi đổ xăng 50k\n• Ví tiền mặt còn bao nhiêu?\n\nLệnh nhanh:\n• /sodu — xem nhanh số dư ví nguồn\n• /ngansach — xem ngân sách tháng này\n• /moi — bắt đầu hội thoại mới\n• /luot — xem lượt dùng hôm nay\n• /ngat — ngắt kết nối Telegram";
+    private static readonly string LinkedHelp = BotReplyFormatter.Help("Telegram");
 
     /// <summary>Returns the authenticated user's Telegram Pumi Bot pairing status.</summary>
     public async Task<TelegramBotStatusResponse> GetStatusAsync(Guid userId, CancellationToken ct = default)
@@ -334,7 +331,7 @@ public sealed partial class PumiTelegramBotService(
                 : await BotQuickCommands.BudgetAsync(link.UserId, ledger, planning!, ct);
             link.LastInteractionAt = clock.GetUtcNow();
             await UpdateLinkAsync(link, ct, activityOnly: true);
-            return (reply, null);
+            return (BotReplyFormatter.Truncate(reply, BotReplyFormatter.TelegramLimit), null);
         }
 
         if (link.PendingDraftId is Guid pendingDraftId)
@@ -494,7 +491,7 @@ public sealed partial class PumiTelegramBotService(
 
         if (!sourceWalletId.HasValue)
         {
-            return (ZaloBotReplyFormatter.FormatDraftPrompt(draft), BuildDraftKeyboard(draft), "Hãy chọn ví nguồn.");
+            return (BotReplyFormatter.FormatDraftPrompt(draft, inlineButtons: true), BuildDraftKeyboard(draft), "Hãy chọn ví nguồn.");
         }
 
         var occurredDate = draft.OccurredDate ?? BusinessCalendar.Today(clock);
@@ -518,7 +515,7 @@ public sealed partial class PumiTelegramBotService(
             await UpdateLinkAsync(link, ct);
 
             var walletName = wallets.FirstOrDefault(w => w.Id == sourceWalletId.Value)?.Name;
-            return (ZaloBotReplyFormatter.FormatSavedConfirmation(confirmed, walletName), null, "Đã lưu giao dịch!");
+            return (BotReplyFormatter.FormatSavedConfirmation(confirmed, walletName), null, "Đã lưu giao dịch!");
         }
         catch (DraftRuleException ex)
         {
@@ -558,22 +555,22 @@ public sealed partial class PumiTelegramBotService(
         {
             link.PendingDraftId = draft.Id;
             await UpdateLinkAsync(link, ct);
-            return (ZaloBotReplyFormatter.FormatDraftPrompt(draft, response.Message), BuildDraftKeyboard(draft));
+            return (BotReplyFormatter.FormatDraftPrompt(draft, response.Message, inlineButtons: true), BuildDraftKeyboard(draft));
         }
 
         await UpdateLinkAsync(link, ct);
-        return (ZaloBotReplyFormatter.FormatAssistantReply(response), null);
+        return (BotReplyFormatter.FormatAssistantReply(response, telegram: true), null);
     }
 
     private static IReadOnlyList<IReadOnlyList<TelegramInlineButton>>? BuildDraftKeyboard(DraftSummary draft)
     {
-        if (!draft.AmountVnd.HasValue || draft.AmountVnd <= 0 || !draft.IsExpense.HasValue)
+        var wallets = draft.CandidateSourceWallets ?? [];
+        if (draft.AmountVnd is null or <= 0 || !draft.IsExpense.HasValue ||
+            (!draft.SourceWalletId.HasValue && wallets.Count == 0))
         {
             return [[new TelegramInlineButton("❌ Hủy", $"cancel:{draft.Id:N}")]];
         }
-
-        var wallets = draft.CandidateSourceWallets ?? [];
-        if (draft.SourceWalletId.HasValue || wallets.Count <= 1)
+        if (draft.SourceWalletId.HasValue || wallets.Count == 1)
         {
             return
             [
@@ -585,7 +582,7 @@ public sealed partial class PumiTelegramBotService(
         }
 
         var rows = new List<IReadOnlyList<TelegramInlineButton>>();
-        var limit = Math.Min(wallets.Count, MaxInlineWalletButtons);
+        var limit = Math.Min(wallets.Count, BotReplyFormatter.InlineWalletLimit);
         for (var i = 0; i < limit; i += 2)
         {
             var row = new List<TelegramInlineButton>
@@ -605,7 +602,7 @@ public sealed partial class PumiTelegramBotService(
     private static string TrimLabel(string name)
     {
         var trimmed = name.Trim();
-        return trimmed.Length <= 18 ? trimmed : string.Concat(trimmed.AsSpan(0, 17), "…");
+        return BotReplyFormatter.Truncate(trimmed, 18);
     }
 
     private Task UpdateLinkAsync(TelegramBotLink link, CancellationToken ct, bool reset = false, bool activityOnly = false) =>

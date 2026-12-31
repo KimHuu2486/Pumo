@@ -7,6 +7,7 @@ import pumiMascot from '../../assets/pumi-card.png';
 import { PumiComparison } from './PumiComparison';
 import { PumiFactsCard } from './PumiFactsCard';
 import { PumiBudgetEditor } from './PumiBudgetEditor';
+import { PumiReply } from './PumiReply';
 import { PumiVisual } from './PumiVisual';
 import { draftFromPlan, draftFromVisual } from './pumi-budget-draft';
 import type { PumiComparisonState, PumiTurn } from './pumi-chat-context';
@@ -187,7 +188,7 @@ export function PumiTurnCard({
           ) : (
             turn.result && (
               <>
-                <p>{turn.result.message}</p>
+                <PumiReply text={turn.result.message} />
                 {turn.result.kind === 'draft' && (
                   <div
                     className={`pumi-draft${turn.status === 'cancelled' ? ' pumi-draft--cancelled' : ''}`}

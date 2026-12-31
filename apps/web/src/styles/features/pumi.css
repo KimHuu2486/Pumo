@@ -353,6 +353,38 @@
   white-space: pre-line;
 }
 
+.pumi-reply {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+
+.pumi-reply :is(p, ul) {
+  margin: 0;
+}
+
+.pumi-reply ul {
+  padding-inline-start: 1.2em;
+  list-style: disc;
+}
+
+.pumi-reply li + li {
+  margin-top: 6px;
+}
+
+.pumi-reply li::marker {
+  color: var(--brand-text);
+}
+
+.pumi-reply-amount {
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
 .pumi-bubble-actions {
   display: flex;
   flex-wrap: wrap;

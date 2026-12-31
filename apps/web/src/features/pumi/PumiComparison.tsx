@@ -6,6 +6,7 @@ import { formatDate } from '../../app/domain/dates';
 import type { LedgerState } from '../../app/models/index';
 import { Field } from '../../components/FormField';
 import type { PumiComparisonState } from './pumi-chat-context';
+import { PumiReply } from './PumiReply';
 import { PumiVisual } from './PumiVisual';
 import {
   buildLocalCompareFacts,
@@ -326,7 +327,7 @@ export function PumiComparison({
               {busy ? 'Đang so sánh…' : 'So sánh'}
             </button>
           </div>
-          {comparison && <p>{comparison}</p>}
+          {comparison && <PumiReply text={comparison} />}
           {state.visual && <PumiVisual visual={state.visual} ledger={ledger} />}
           {state.compareFacts && (
             <section className="pumi-fact-card" aria-label="Dữ kiện so sánh">

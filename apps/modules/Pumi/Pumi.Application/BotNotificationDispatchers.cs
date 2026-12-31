@@ -57,7 +57,7 @@ public sealed class PumiZaloNotificationDispatcher(
                 return;
             }
 
-            var text = BotAlertFormatter.Format(kind, title, message, ZaloBotReplyFormatter.MaxLength);
+            var text = BotAlertFormatter.Format(kind, title, message, BotReplyFormatter.ZaloLimit);
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeoutCts.CancelAfter(TimeSpan.FromSeconds(4));
             await botClient.SendMessageAsync(link.ZaloChatId, text, ct: timeoutCts.Token);

@@ -722,7 +722,7 @@ public sealed class PumiAgentLoopTests : IDisposable
     {
         var script = new Script(Say("Ăn uống đã vượt {{an_uong_da_chi}}."));
         var result = await Assistant(script).QueryAsync(_user, Guid.NewGuid(), "Giải trí sao rồi?");
-        Assert.StartsWith("Ăn uống còn 200.000 ₫, Quỹ 2027 còn 500.000 ₫.", result.Message);
+        Assert.StartsWith("Ăn uống còn 200.000 ₫\nQuỹ 2027 còn 500.000 ₫", result.Message);
     }
 
     [Fact]
@@ -759,7 +759,7 @@ public sealed class PumiAgentLoopTests : IDisposable
     {
         var script = new Script(Call(("get_forecast", "{}")), Say("Còn 5 đồng."));
         var result = await Assistant(script).QueryAsync(_user, Guid.NewGuid(), Question);
-        Assert.StartsWith("Ăn uống còn 200.000 ₫, Quỹ 2027 còn 500.000 ₫.", result.Message);
+        Assert.StartsWith("Ăn uống còn 200.000 ₫\nQuỹ 2027 còn 500.000 ₫", result.Message);
         Assert.InRange(result.Message.Length, 1, 300);
     }
 
