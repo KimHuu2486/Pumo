@@ -8,7 +8,7 @@ import { formatMoney } from '../../app/domain/money';
 import {
   DELETED_GOAL_LABEL,
   getVisibleGoal,
-  isActionablePendingTransaction,
+  isActivePendingTransaction,
 } from '../../app/domain/phase2-selectors';
 import { formatDate } from '../../app/domain/prototype-selectors';
 import {
@@ -175,7 +175,7 @@ export function TransactionDetails({
               Sửa hoặc xóa
             </a>
           ))}
-        {isActionablePendingTransaction(state, transaction) &&
+        {isActivePendingTransaction(state, transaction) &&
           (onClassify ? (
             <button
               type="button"

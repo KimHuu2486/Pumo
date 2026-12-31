@@ -8,6 +8,7 @@ import {
   PostWriteRefreshError,
 } from './data/api-client';
 import { clearAvatarCache } from './platform/avatar-cache';
+import { clearAllStoredPumiChats } from '../features/pumi/pumi-chat-context';
 import type { AccountCommand, AccountResult } from './domain/phase2-accounts';
 import type { FinanceCommand } from './domain/phase2-finance';
 import type { RecurringCommand } from './domain/phase2-recurring';
@@ -78,6 +79,9 @@ export function WorkspaceProvider({
     ) {
       clearAvatarCache();
     }
+    clearAllStoredPumiChats(
+      next.account?.role === 'user' ? next.account.id : undefined,
+    );
     snapshotRef.current = next;
     setSnapshot(next);
   }
@@ -106,6 +110,7 @@ export function WorkspaceProvider({
      * @returns Promise that settles when local session cleanup or rehydration completes.
      */
     async (rejectedToken?: string): Promise<void> => {
+      clearAllStoredPumiChats();
       if (gateway.clearSession) {
         const next = await gateway.clearSession(
           rejectedToken ?? snapshotRef.current.token,

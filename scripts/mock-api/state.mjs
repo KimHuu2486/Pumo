@@ -633,6 +633,7 @@ export function toAccountSummary(account) {
     locked: account.locked,
     google: Boolean(account.googleSubject),
     zalo: Boolean(account.zaloSubject),
+    telegram: Boolean(account.telegramSubject),
     hasPassword: Boolean(account.password),
     avatarUpdatedAt: account.avatarUpdatedAt ?? null,
   };

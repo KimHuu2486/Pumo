@@ -3,7 +3,7 @@ import {
   getBudget,
   type getReport,
 } from '../../app/domain/prototype-selectors';
-import { isActionablePendingTransaction } from '../../app/domain/phase2-selectors';
+import { isActivePendingTransaction } from '../../app/domain/phase2-selectors';
 import type {
   FinancialSnapshot as PrototypeState,
   LedgerTransaction,
@@ -117,10 +117,14 @@ export function reconcileOverviewBudgets(
       if (tx.purposeId && activeIds.has(tx.purposeId)) {
         continue;
       }
-      if (isActionablePendingTransaction(state, tx)) {
+      if (isActivePendingTransaction(state, tx)) {
         pending.count += 1;
         pending.total += tx.amount;
         pending.transactions.push(tx);
+      } else if (tx.classification === 'pending') {
+        // Pending on an archived source is read-only, so it is not an unclassified action item.
+        archived.count += 1;
+        archived.total += tx.amount;
       } else if (tx.goalId) {
         goal.count += 1;
         goal.total += tx.amount;

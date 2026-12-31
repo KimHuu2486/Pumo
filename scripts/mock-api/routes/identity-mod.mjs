@@ -570,6 +570,10 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
       .toString('base64url')
       .slice(0, 43);
     store.zaloStates.set(state, { mode, ownerId, redirectUri, codeVerifier });
+    res.setHeader(
+      'Set-Cookie',
+      `pumo-zalo-pkce=${encodeURIComponent(codeVerifier)}; Path=/api/v1/identity/zalo; HttpOnly; SameSite=Lax; Max-Age=600`,
+    );
     sendJson(res, 200, {
       authorizeUrl: `https://oauth.zaloapp.com/v4/permission?redirect_uri=${encodeURIComponent(redirectUri)}&state=${encodeURIComponent(state)}`,
       state,
@@ -583,12 +587,17 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
       throw new MockHttpError(503, 'Đăng nhập Zalo chưa được cấu hình.');
     }
     const body = await readJsonBody(req);
+    const cookieHeader = String(req.headers.cookie ?? '');
+    const pkceMatch = cookieHeader.match(/(?:^|;\s*)pumo-zalo-pkce=([^;]+)/);
+    const verifier =
+      (typeof body.codeVerifier === 'string' && body.codeVerifier.trim()) ||
+      (pkceMatch ? decodeURIComponent(pkceMatch[1]) : '');
     const pending = store.zaloStates.get(body.state);
     if (
       !pending ||
       pending.mode !== 'login' ||
       pending.redirectUri !== body.redirectUri ||
-      pending.codeVerifier !== body.codeVerifier
+      pending.codeVerifier !== verifier
     ) {
       throw domainError(
         'Phiên xác thực Zalo đã hết hạn hoặc không hợp lệ. Vui lòng thử lại.',
@@ -650,13 +659,18 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     }
     const auth = requireAuth(store, req, 'User');
     const body = await readJsonBody(req);
+    const cookieHeader = String(req.headers.cookie ?? '');
+    const pkceMatch = cookieHeader.match(/(?:^|;\s*)pumo-zalo-pkce=([^;]+)/);
+    const verifier =
+      (typeof body.codeVerifier === 'string' && body.codeVerifier.trim()) ||
+      (pkceMatch ? decodeURIComponent(pkceMatch[1]) : '');
     const pending = store.zaloStates.get(body.state);
     if (
       !pending ||
       pending.mode !== 'link' ||
       pending.ownerId !== auth.account.id ||
       pending.redirectUri !== body.redirectUri ||
-      pending.codeVerifier !== body.codeVerifier
+      pending.codeVerifier !== verifier
     ) {
       throw domainError(
         'Phiên xác thực Zalo đã hết hạn hoặc không hợp lệ. Vui lòng thử lại.',
@@ -687,13 +701,118 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     if (
       auth.account.zaloSubject &&
       !auth.account.password &&
-      !auth.account.googleSubject
+      !auth.account.googleSubject &&
+      !auth.account.telegramSubject
     ) {
       throw domainError(
-        'Cần thiết lập mật khẩu hoặc liên kết Google trước khi hủy liên kết Zalo.',
+        'Cần thiết lập mật khẩu hoặc liên kết Google/Telegram trước khi hủy liên kết Zalo.',
       );
     }
     auth.account.zaloSubject = null;
+    sendJson(res, 200, toAccountSummary(auth.account));
+    return true;
+  }
+
+  if (method === 'GET' && pathname === '/api/v1/identity/telegram/config') {
+    if (!store.telegramBotEnabled) {
+      sendJson(res, 200, { enabled: false });
+      return true;
+    }
+    sendJson(res, 200, {
+      enabled: true,
+      botId: '123456789',
+      botUsername: 'PumiBot',
+    });
+    return true;
+  }
+
+  if (method === 'POST' && pathname === '/api/v1/identity/telegram/complete') {
+    if (!store.telegramBotEnabled) {
+      throw new MockHttpError(503, 'Đăng nhập Telegram chưa được cấu hình.');
+    }
+    const body = await readJsonBody(req);
+    const tgId = String(body.id ?? '').trim();
+    if (!tgId || !body.hash) {
+      throw new MockHttpError(401, '');
+    }
+    let account = null;
+    for (const candidate of store.accounts.values()) {
+      if (candidate.telegramSubject === tgId) {
+        account = candidate;
+        break;
+      }
+    }
+    if (!account) {
+      const id = crypto.randomUUID();
+      account = {
+        id,
+        email: `tg-${id.replace(/-/g, '')}@telegram.pumo.invalid`,
+        name:
+          [body.firstName, body.lastName].filter(Boolean).join(' ').trim() ||
+          'Người dùng Telegram',
+        password: '',
+        role: 'User',
+        locked: false,
+        telegramSubject: tgId,
+      };
+      store.accounts.set(account.id, account);
+      store.bucket(account.id);
+    }
+    if (account.role !== 'User' || account.locked) {
+      throw new MockHttpError(401, '');
+    }
+    const session = createSessionForAccount(
+      store,
+      account,
+      resolveDevice(store, account, req),
+      body.deviceLabel,
+    );
+    recordLoginActivity(store, account, true, req, body.deviceLabel);
+    sendJson(res, 200, {
+      accessToken: session.accessToken,
+      expiresAt: session.expiresAt,
+    });
+    return true;
+  }
+
+  if (method === 'POST' && pathname === '/api/v1/identity/telegram/link') {
+    if (!store.telegramBotEnabled) {
+      throw new MockHttpError(503, 'Đăng nhập Telegram chưa được cấu hình.');
+    }
+    const auth = requireAuth(store, req, 'User');
+    const body = await readJsonBody(req);
+    const tgId = String(body.id ?? '').trim();
+    if (!tgId || !body.hash) {
+      throw domainError('Không thể xác thực tài khoản Telegram.');
+    }
+    for (const candidate of store.accounts.values()) {
+      if (
+        candidate.id !== auth.account.id &&
+        candidate.telegramSubject === tgId
+      ) {
+        throw domainError(
+          'Tài khoản Telegram này đã được liên kết với một tài khoản Pumo khác.',
+        );
+      }
+    }
+    auth.account.telegramSubject = tgId;
+    sendJson(res, 200, toAccountSummary(auth.account));
+    return true;
+  }
+
+  if (method === 'DELETE' && pathname === '/api/v1/identity/telegram/link') {
+    const auth = requireAuth(store, req, 'User');
+    if (
+      auth.account.telegramSubject &&
+      !auth.account.password &&
+      !auth.account.googleSubject &&
+      !auth.account.zaloSubject
+    ) {
+      throw domainError(
+        'Cần thiết lập mật khẩu hoặc liên kết Google/Zalo trước khi hủy liên kết Telegram.',
+      );
+    }
+    auth.account.telegramSubject = null;
     sendJson(res, 200, toAccountSummary(auth.account));
     return true;
   }

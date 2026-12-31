@@ -13,7 +13,7 @@ import type { TestScenario } from '../data/phase2-test-fixtures';
 import type { FinanceCommand } from '../domain/phase2-finance';
 import {
   getLedgerSummary,
-  isActionablePendingTransaction,
+  isActivePendingTransaction,
 } from '../domain/phase2-selectors';
 import type { LedgerState } from '../models/index';
 import { LogoutScopeDialog, ResetSandboxDialog } from './GlobalDialogs';
@@ -109,7 +109,7 @@ export function WorkspaceDialogs({
             .filter(
               /** Keep actionable pending bank transactions. @param tx Transaction row. @returns Match flag. */ (
                 tx,
-              ) => isActionablePendingTransaction(ledger, tx),
+              ) => isActivePendingTransaction(ledger, tx),
             )
             .sort(
               /** Sort pending entries newest first. @param a First entry. @param b Second entry. @returns Order value. */ (
