@@ -11,6 +11,8 @@
     <a href="https://about.pumo.uk">Landing Page</a> ·
     <a href="https://pumo.uk">App</a> ·
     <a href="https://mod.pumo.uk">Mod Portal</a> ·
+    <a href="https://lab.pumo.uk">Pumo Lab</a> ·
+    <a href="https://staging.pumo.uk">Staging</a> ·
     <a href="https://github.com/KimHuu2486/Pumo/releases/tag/v1.4.0">Release v1.4.0</a> ·
     <a href="../AGENTS.md">AGENTS.md</a>
   </p>
@@ -47,7 +49,7 @@ flowchart LR
   B --> U
 ```
 
-[Try Pumo Lab](../docs/guides/lab.md) · [Browse the documentation](../docs/README.md) · [Check the HTTP contracts](../docs/guides/api-contract-guide.md)
+[Open Pumo Lab](https://lab.pumo.uk) ([guide](../docs/guides/lab.md)) · [Browse the documentation](../docs/README.md) · [Check the HTTP contracts](../docs/guides/api-contract-guide.md)
 
 ## 2. System architecture
 
@@ -169,11 +171,11 @@ The diagram omits supporting tables and physical foreign keys. `Account` defines
 
 ![Human review, AI assistance and CI/CD](../docs/assets/pumo-ai-workflow.png)
 
-GitHub Actions runs **9 workflows** and selects checks by changed paths. Documentation has its own checks. Application CI runs parallel 2-shard Sandbox and 2-shard API Playwright jobs inside the MCR container pinned from `package.json`, Docker GHA cache (`mode=max`), and writes `$GITHUB_STEP_SUMMARY` tables. Staging builds the Web bundle in parallel with the Render API deploy and publishes to Cloudflare Pages after `/health/ready` passes. The landing page and [Lab](../.github/workflows/deploy-lab.yml) have independent Pages workflows. A release tag matching `v*` or a manual production run passes `full_e2e: true` explicitly to run the full desktop + mobile matrix before Azure deployment. Manual `web-only` skips API deployment. The course report preview runs on demand.
+GitHub Actions runs **9 workflows** and selects checks by changed paths. Documentation has its own checks. Application CI runs parallel 2-shard Sandbox and 2-shard API Playwright jobs inside the MCR container pinned from `package.json`, Docker GHA cache (`mode=max`), and writes `$GITHUB_STEP_SUMMARY` tables. Staging builds the Web bundle in parallel with the Render API deploy and publishes to Cloudflare Pages after `/health/ready` passes. The landing page (`about.pumo.uk`) and [Lab](https://lab.pumo.uk) ([`deploy-lab.yml`](../.github/workflows/deploy-lab.yml)) have independent Pages workflows. A release tag matching `v*` or a manual production run passes `full_e2e: true` explicitly to run the full desktop + mobile matrix before Azure deployment. Manual `web-only` skips API deployment. The course report preview runs on demand.
 
 ## 7. Environments and local development
 
-[Landing](https://about.pumo.uk) · [App](https://pumo.uk) · [Moderator portal](https://mod.pumo.uk) · [API](https://api.pumo.uk)
+[Landing](https://about.pumo.uk) · [App](https://pumo.uk) · [Moderator portal](https://mod.pumo.uk) · [Pumo Lab](https://lab.pumo.uk) · [Staging](https://staging.pumo.uk) · [API](https://api.pumo.uk)
 
 Install the .NET 10 SDK, Aspire CLI 17, Node.js 24 and pnpm 12.14.0. Start Docker, then run these commands from the repository root.
 
