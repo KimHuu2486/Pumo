@@ -767,22 +767,41 @@ export async function handleLedgerAndXePayRoutes(
         a,
       ) => a.purposeId === purposeId,
     );
-    const hasPlan = (user.plans ?? []).some(
-      /** Checks plan reference. @param p Plan version. @returns Match flag. */ (
-        p,
-      ) =>
-        (p.items ?? []).some(
-          /** Checks plan rule item. @param r Rule item. @returns Match flag. */ (
-            r,
-          ) => r.targetId === purposeId,
-        ),
+    const hasPlan = [user.budgetPlan, user.upcomingBudgetPlan]
+      .filter(Boolean)
+      .some(
+        /** Checks plan reference. @param p Plan version. @returns Match flag. */ (
+          p,
+        ) =>
+          (p.items ?? p.rules ?? []).some(
+            /** Checks plan rule item. @param r Rule item. @returns Match flag. */ (
+              r,
+            ) => r.targetId === purposeId,
+          ),
+      );
+    const hasGrant = (user.automaticGrants ?? []).some(
+      /** Checks automatic grant reference. @param g Grant row. @returns Match flag. */ (
+        g,
+      ) => g.targetType === 'purpose' && g.targetId === purposeId,
     );
     const hasSchedule = user.schedules.some(
       /** Checks schedule reference. @param s Schedule row. @returns Match flag. */ (
         s,
       ) => s.suggestedPurposeId === purposeId,
     );
-    if (hasEntries || hasAlloc || hasPlan || hasSchedule) {
+    const hasOccurrence = (user.occurrences ?? []).some(
+      /** Checks occurrence reference. @param o Occurrence row. @returns Match flag. */ (
+        o,
+      ) => o.suggestedPurposeId === purposeId,
+    );
+    if (
+      hasEntries ||
+      hasAlloc ||
+      hasPlan ||
+      hasGrant ||
+      hasSchedule ||
+      hasOccurrence
+    ) {
       throw domainError(
         'Ví mục đích đang được dùng trong giao dịch, ngân sách hoặc lịch định kỳ, chỉ có thể tạm ngưng.',
       );

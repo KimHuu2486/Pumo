@@ -113,6 +113,25 @@ export function clearStoredPumiChat(storageKey: string): void {
   }
 }
 
+/** Remove every persisted Pumi conversation, optionally keeping one user's thread.
+ * @param keepStorageKey Optional authenticated user ID whose conversation is preserved.
+ * @returns Nothing.
+ */
+export function clearAllStoredPumiChats(keepStorageKey?: string): void {
+  try {
+    const keep = keepStorageKey ? pumiChatStorageKey(keepStorageKey) : '';
+    const storage = window.sessionStorage;
+    for (let i = storage.length - 1; i >= 0; i -= 1) {
+      const key = storage.key(i);
+      if (key?.startsWith(STORAGE_PREFIX) && key !== keep) {
+        storage.removeItem(key);
+      }
+    }
+  } catch {
+    // Ignore storage access errors in restricted browser contexts.
+  }
+}
+
 /** Restore the latest settled conversation from sessionStorage for F5 reload continuity.
  * shortcut: sessionStorage keeps 1 active tab thread only (cleared on tab close); upgrade to backend GET /conversations/latest if cross-device sync is ever needed.
  * @param storageKey Optional authenticated user ID.

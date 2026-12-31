@@ -271,6 +271,13 @@ export function launchZaloOAuthHandshake(params: {
   redirectUri: string;
 }): Promise<ZaloOAuthCompletion | null> {
   const useSameTab = shouldUseSameTabZaloOAuth();
+  const startedAt = Date.now();
+  try {
+    // Drop any leftover result from an earlier attempt so it cannot settle this flow.
+    window.localStorage.removeItem(ZALO_OAUTH_STORAGE_KEY);
+  } catch {
+    // Ignore cleanup errors.
+  }
   savePendingZaloOAuth({
     mode: params.mode,
     redirectUri: params.redirectUri,
@@ -331,6 +338,15 @@ export function launchZaloOAuthHandshake(params: {
         payload: ZaloOAuthCallbackPayload | null,
       ): void => {
         if (!payload || payload.type !== 'pumo-zalo-oauth' || settled) return;
+        if (payload.state && payload.state !== params.state) return;
+        if (typeof payload.ts === 'number' && payload.ts < startedAt - 1000) {
+          try {
+            window.localStorage.removeItem(ZALO_OAUTH_STORAGE_KEY);
+          } catch {
+            // Ignore cleanup errors.
+          }
+          return;
+        }
         try {
           channel?.postMessage({ type: 'pumo-zalo-oauth-ack' });
         } catch {

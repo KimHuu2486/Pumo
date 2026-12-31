@@ -133,6 +133,8 @@ export function AccountPage({
     );
   const [telegramBusy, setTelegramBusy] = useState(false);
   const busy = useRef(false);
+  const dispatchRef = useRef(dispatch);
+  dispatchRef.current = dispatch;
 
   const loadSessions = useCallback(
     /** Loads active sessions owned by the current account when running in API mode.
@@ -259,9 +261,12 @@ export function AccountPage({
         );
       } else if (telegram || pending?.completion) {
         const completion = telegram
-          ? dispatch({ type: 'account.linkTelegram', ...telegram })
+          ? dispatchRef.current({ type: 'account.linkTelegram', ...telegram })
           : pending?.completion &&
-            dispatch({ type: 'account.linkZalo', ...pending.completion });
+            dispatchRef.current({
+              type: 'account.linkZalo',
+              ...pending.completion,
+            });
         void completion
           ?.then(
             /** Surfaces link completion status. @param result Dispatch result. @returns No value. */ (
@@ -296,7 +301,7 @@ export function AccountPage({
         cancelled = true;
       };
     },
-    [account.role, account.id, dispatch],
+    [account.role, account.id],
   );
 
   /** Launches Zalo OAuth v4 (+ PKCE) in link mode or applies Sandbox linking.

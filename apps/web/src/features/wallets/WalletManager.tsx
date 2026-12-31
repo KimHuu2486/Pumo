@@ -1013,10 +1013,7 @@ export function WalletManager({
                     <strong>{selectedTransaction.note || 'Giao dịch'}</strong>:{' '}
                     {formatMoney(selectedTransaction.amount)}
                   </p>
-                  {isActionablePendingTransaction(
-                    ledger,
-                    selectedTransaction,
-                  ) && (
+                  {isActivePendingTransaction(ledger, selectedTransaction) && (
                     <button
                       type="button"
                       className="primary"

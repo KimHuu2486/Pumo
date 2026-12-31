@@ -36,11 +36,12 @@ export function TransactionFilters({
 }: FilterProps): JSX.Element {
   const validPurposeId =
     filter.purposeId &&
-    state.purposes.some(
-      /** Checks whether the requested purpose exists in the ledger. @param item Purpose wallet. @returns Match flag. */ (
-        item,
-      ) => item.id === filter.purposeId,
-    )
+    (filter.purposeId === 'unassigned' ||
+      state.purposes.some(
+        /** Checks whether the requested purpose exists in the ledger. @param item Purpose wallet. @returns Match flag. */ (
+          item,
+        ) => item.id === filter.purposeId,
+      ))
       ? filter.purposeId
       : '';
   const validGoalId =
@@ -212,6 +213,7 @@ export function TransactionFilters({
               onChange={change}
             >
               <option value="">Tất cả mục đích</option>
+              <option value="unassigned">Chưa phân loại</option>
               {state.purposes.map(
                 /** Render purpose option. @param purpose Purpose entity. @returns Option. */ (
                   purpose,

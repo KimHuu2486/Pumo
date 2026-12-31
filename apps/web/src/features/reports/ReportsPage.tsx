@@ -158,7 +158,7 @@ export function ReportsPage({
     } else if (slice.kind === 'goal' && slice.id) {
       params.set('goalId', slice.id);
     } else if (slice.kind === 'unclassified') {
-      params.set('classification', 'pending');
+      params.set('purposeId', 'unassigned');
     }
     navigate('/wallets/transactions', params);
   }

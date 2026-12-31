@@ -289,8 +289,10 @@ function matchesLedgerTransaction(
     (!filter.purposeId ||
       (filter.purposeId === 'pending'
         ? tx.classification === 'pending'
-        : tx.purposeId === filter.purposeId ||
-          tx.goalId === filter.purposeId)) &&
+        : filter.purposeId === 'unassigned'
+          ? tx.type === 'expense' && !tx.purposeId && !tx.goalId
+          : tx.purposeId === filter.purposeId ||
+            tx.goalId === filter.purposeId)) &&
     (!filter.goalId || tx.goalId === filter.goalId) &&
     (!filter.type ||
       (filter.type === 'transfer'

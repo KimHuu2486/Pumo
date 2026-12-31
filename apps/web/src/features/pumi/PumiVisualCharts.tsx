@@ -96,11 +96,15 @@ function slotAt(
   right = RIGHT,
 ): number {
   const box = event.currentTarget.getBoundingClientRect();
+  if (count <= 1 || box.width <= 0 || right <= LEFT) {
+    return 0;
+  }
   const x = ((event.clientX - box.left) / box.width) * WIDTH;
-  return Math.min(
-    count - 1,
-    Math.max(0, Math.floor(((x - LEFT) / (right - LEFT)) * count)),
-  );
+  const raw = Math.floor(((x - LEFT) / (right - LEFT)) * count);
+  if (!Number.isFinite(raw)) {
+    return 0;
+  }
+  return Math.min(count - 1, Math.max(0, raw));
 }
 
 /** Draws totals in calendar order with the highest one emphasised.

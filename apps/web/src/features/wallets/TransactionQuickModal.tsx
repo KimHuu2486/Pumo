@@ -7,7 +7,7 @@ import {
 import {
   DELETED_GOAL_LABEL,
   getVisibleGoal,
-  isActionablePendingTransaction,
+  isActivePendingTransaction,
 } from '../../app/domain/phase2-selectors';
 import type { LedgerState } from '../../app/models/index';
 import { Modal } from '../../components/Modal';
@@ -56,7 +56,7 @@ export function TransactionQuickModal({
     ? getVisibleGoal(ledger.goals, transaction.goalId)
     : undefined;
   const closedGoal = Boolean(transaction.goalId && goal?.status !== 'active');
-  const pendingClassify = isActionablePendingTransaction(ledger, transaction);
+  const pendingClassify = isActivePendingTransaction(ledger, transaction);
   const mutable = Boolean(
     source &&
     source.mode === 'manual' &&

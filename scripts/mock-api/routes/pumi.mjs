@@ -1109,17 +1109,38 @@ export async function handlePumiRoutes(store, req, res, url) {
     return true;
   }
 
-  if (method === 'GET' && pathname === '/api/v1/pumi/style') {
+  if (method === 'GET' && pathname === '/api/v1/pumi/streak') {
     requireAuth(store, req, 'User');
+    sendJson(res, 200, { days: 0, bestDays: 0, loggedToday: false });
+    return true;
+  }
+
+  if (method === 'GET' && pathname === '/api/v1/pumi/style') {
+    const auth = requireAuth(store, req, 'User');
+    const user = store.bucket(auth.userId);
     sendJson(res, 200, {
-      enabled: false,
-      style: {
+      enabled: Boolean(user.pumiStyle),
+      style: user.pumiStyle ?? {
         address: 'minh-ban',
         length: 'medium',
         emoji: false,
         nudge: 'gentle',
       },
     });
+    return true;
+  }
+
+  if (method === 'PUT' && pathname === '/api/v1/pumi/style') {
+    const auth = requireAuth(store, req, 'User');
+    const user = store.bucket(auth.userId);
+    const body = await readJsonBody(req);
+    user.pumiStyle = {
+      address: typeof body.address === 'string' ? body.address : 'minh-ban',
+      length: typeof body.length === 'string' ? body.length : 'medium',
+      emoji: Boolean(body.emoji),
+      nudge: typeof body.nudge === 'string' ? body.nudge : 'gentle',
+    };
+    sendJson(res, 200, { enabled: true, style: user.pumiStyle });
     return true;
   }
 
@@ -2330,13 +2351,31 @@ export async function handlePumiRoutes(store, req, res, url) {
     return true;
   }
 
-  if (pathname === '/api/v1/pumi/telegram-bot/status' && method === 'GET') {
+  if (
+    (pathname === '/api/v1/pumi/telegram-bot/status' && method === 'GET') ||
+    (pathname === '/api/v1/pumi/telegram-bot/alerts' && method === 'PUT')
+  ) {
     const auth = requireAuth(store, req, 'User');
     if (!store.telegramBotEnabled) {
-      sendJson(res, 200, { enabled: false, linked: false });
+      sendJson(res, method === 'PUT' ? 503 : 200, {
+        enabled: false,
+        linked: false,
+      });
       return true;
     }
     const link = store.telegramBotLinks.get(auth.userId);
+    if (method === 'PUT') {
+      if (!link) {
+        sendJson(res, 404, { detail: 'Bạn chưa kết nối tài khoản Telegram.' });
+        return true;
+      }
+      const body = await readJsonBody(req);
+      if (typeof body?.enabled !== 'boolean') {
+        sendJson(res, 400, { detail: 'Tùy chọn cảnh báo không hợp lệ.' });
+        return true;
+      }
+      link.alertsEnabled = body.enabled;
+    }
     sendJson(
       res,
       200,
@@ -2345,6 +2384,7 @@ export async function handlePumiRoutes(store, req, res, url) {
             enabled: true,
             linked: true,
             botUsername: 'PumiBot',
+            alertsEnabled: link.alertsEnabled ?? false,
             displayName: link.displayName ?? null,
             linkedAt: link.linkedAt,
             lastInteractionAt: null,
