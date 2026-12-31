@@ -15,6 +15,12 @@ import webhook from '../../../../docs/assets/pumo-sepay-webhook.png';
 import workflow from '../../../../docs/assets/pumo-ai-workflow.png';
 import loop from '../../../../docs/assets/pumo-agentic-loop.png';
 import trust from '../../../../docs/assets/pumo-zero-trust-sequence.png';
+import botRouting from '../../../../docs/assets/pumo-bot-routing.png';
+import identityFlows from '../../../../docs/assets/pumo-identity-flows.png';
+import ledgerPosting from '../../../../docs/assets/pumo-ledger-posting.png';
+import planningBalance from '../../../../docs/assets/pumo-planning-balance.png';
+import recurringOccurrence from '../../../../docs/assets/pumo-recurring-occurrence.png';
+import notificationsDelivery from '../../../../docs/assets/pumo-notifications-delivery.png';
 import { preferredScrollBehavior } from '../app/platform/ui-preferences';
 import { ADVISORY_LOCKS } from './lab-contracts';
 
@@ -64,12 +70,25 @@ const chapters = [
     figures: [[webhook, 'Từ webhook SePay đến giao dịch đã đối soát']],
   },
   {
+    id: 'modules',
+    title: 'Chi tiết từng Bounded Context',
+    text: 'Mỗi module giữ schema, bất biến và ranh giới trách nhiệm riêng: Identity hội tụ 4 kênh xác thực, Ledger ghi sổ kép đối ứng, Planning bảo toàn Unallocated, Recurring chặn sinh trùng kỳ hạn và Notifications tách bạch outbox bền vững với BotDelivery best-effort.',
+    figures: [
+      [identityFlows, 'Identity: 4 kênh xác thực và phiên cô lập'],
+      [ledgerPosting, 'Ledger: ghi sổ kép và retry sau xóa mềm'],
+      [planningBalance, 'Planning: waterfall bảo toàn Unallocated'],
+      [recurringOccurrence, 'Recurring: timeline và Unique Constraint'],
+      [notificationsDelivery, 'Notifications: Email Outbox vs BotDelivery'],
+    ],
+  },
+  {
     id: 'pumi',
     title: 'Vòng lặp Zero-Trust Pumi AI',
     text: 'PumiAgentLoop giới hạn mỗi lượt ở 8,5 giây. Agent đề nghị gọi công cụ, còn .NET kiểm tra danh sách 16 công cụ và thực thi theo phiên người dùng. PumiFactSheet kiểm tra số liệu trong câu trả lời. Với yêu cầu ghi chi, Pumi tạo thẻ nháp và chờ bạn xác nhận.',
     figures: [
       [loop, 'Vòng lặp công cụ và Fast Path của Pumi'],
       [trust, 'Từ đề xuất đến xác nhận ghi sổ'],
+      [botRouting, 'Định tuyến Bot Telegram và Zalo'],
     ],
   },
   {
