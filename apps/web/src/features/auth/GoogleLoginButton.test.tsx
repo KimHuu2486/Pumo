@@ -92,6 +92,9 @@ it(
         expect.objectContaining({ width: 400 }),
       );
       expect(container.querySelector('.google-login-placeholder')).toBeNull();
+      expect(container.querySelector('.login-google')?.textContent).toContain(
+        'Tiếp tục với Google',
+      );
     } finally {
       appendSpy.mockRestore();
       act(/** Unmounts the button. @returns No value. */ () => root.unmount());
@@ -118,6 +121,7 @@ it(
       );
       expect(container.querySelector('[role="alert"]')).toBeNull();
       expect(container.querySelector('.google-login-placeholder')).toBeNull();
+      expect(container.querySelector('.login-google')).toBeNull();
     } finally {
       act(/** Unmounts the button. @returns No value. */ () => root.unmount());
       container.remove();

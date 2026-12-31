@@ -4,7 +4,7 @@ import type { ChangeEvent, FocusEvent, FormEvent, JSX } from 'react';
 import { apiMode } from '../../app/data/api-client';
 import { errorMessage } from '../../app/workspace-context';
 import type { AccountDispatch } from '../../app/domain/phase2-accounts';
-import { GoogleLoginButton } from './GoogleLoginButton';
+import { GoogleBadgeIcon, GoogleLoginButton } from './GoogleLoginButton';
 import { GoogleConfirmationDialog } from './GoogleConfirmationDialog';
 import { ZaloLoginButton } from './ZaloLoginButton';
 import { TelegramLoginButton } from './TelegramLoginButton';
@@ -189,7 +189,8 @@ export function Phase2LoginPage({
                       setGoogleOpen(true)
                   }
                 >
-                  Tiếp tục với Google
+                  <GoogleBadgeIcon />
+                  <span>Tiếp tục với Google</span>
                 </button>
               )}
               {portal === 'user' && (

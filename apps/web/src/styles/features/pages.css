@@ -223,17 +223,53 @@ div.empty-notice p {
 .login-form .login-actions:has(.google-login) {
   gap: 12px;
 }
-.login-actions:has(.google-login) .login-zalo,
-.login-actions:has(.google-login) .login-telegram {
+.login-actions .login-google,
+.login-actions .login-zalo,
+.login-actions .login-telegram {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 400px;
+  margin-inline: auto;
+  min-height: 44px;
+  padding: 8px 16px;
   border-radius: var(--radius-pill);
-  min-height: 40px;
-  padding-block: 6px;
+  font-size: inherit;
+  font-weight: 500;
+  line-height: 1.2;
+}
+.google-badge-icon {
+  flex: none;
 }
 .google-login {
   min-width: 0;
   width: 100%;
   max-width: 400px;
   margin-inline: auto;
+}
+.google-login-surface {
+  position: relative;
+  width: 100%;
+  max-width: 400px;
+  margin-inline: auto;
+}
+.google-login-surface.is-ready {
+  min-height: 44px;
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+}
+.google-login-surface .login-google {
+  pointer-events: none;
+}
+.google-login-surface:hover .login-google {
+  border-color: var(--ink-3);
+  background: var(--surface);
+}
+.google-login-surface:focus-within .login-google {
+  outline: 2px solid var(--brand-text);
+  outline-offset: -2px;
 }
 @media (max-height: 740px) and (max-width: 767px) {
   .login-page {
@@ -259,9 +295,22 @@ div.empty-notice p {
   width: 100%;
   max-width: 400px;
   margin-inline: auto;
-  border-radius: 4px;
+  border-radius: var(--radius-pill);
   overflow: hidden;
   color-scheme: light;
+}
+.google-login-surface.is-ready .google-login-mount {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  align-items: center;
+  opacity: 0.01;
+  cursor: pointer;
+}
+.google-login-surface.is-ready .google-login-mount > div,
+.google-login-surface.is-ready .google-login-mount iframe {
+  cursor: pointer;
+  transform: scaleY(1.15);
 }
 
 .google-login-mount:empty {
