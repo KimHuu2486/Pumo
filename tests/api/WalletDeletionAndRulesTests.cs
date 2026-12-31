@@ -220,7 +220,7 @@ public sealed class WalletDeletionAndRulesPostgresTests : PostgresWorkflowTests
             var period = await planning.CreatePeriodAsync(owner, today, "monthly");
             await planning.ChangeAllocationAsync(owner, period.Id, Guid.NewGuid(), null, allocPurpose.Id, 100_000, default);
 
-            await planning.SavePlanAsync(owner, new BudgetPlan(today, "monthly",
+            await planning.SavePlanAsync(owner, new BudgetPlan(period.End.AddDays(1), "month",
             [
                 new BudgetPlanRule(planPurpose.Id, "purpose", 200_000, 1, false)
             ]));
