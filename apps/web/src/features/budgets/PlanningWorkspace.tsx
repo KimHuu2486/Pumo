@@ -189,7 +189,7 @@ export function PlanningWorkspace({
     <section className={`phase2-workspace phase2-workspace--${section}`}>
       <PageHeader
         title="Kế hoạch"
-        inlineActionsFrom={1000}
+        inlineActionsFrom={1120}
         actions={
           section === 'budgets' ? (
             <>
