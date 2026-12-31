@@ -10,6 +10,8 @@ import {
 import type { FinanceCommand } from '../../app/domain/phase2-finance';
 import { getLedgerSourceBalance } from '../../app/domain/phase2-selectors';
 import type { LedgerTransaction } from '../../app/models/index';
+import { formatDate } from '../../app/domain/dates';
+import { TargetOptions } from './TransactionFormCore';
 import { Field } from '../../components/FormField';
 import { EMPTY_SOURCE_LABEL, failureMessage } from './wallet-helpers';
 import type { WorkflowProps } from './wallet-types';
@@ -21,6 +23,7 @@ export function ClassificationForm({
   ledger,
   transaction,
   initialMode,
+  inline,
   onCreateManualSource,
   pending = false,
   onSave,
@@ -28,6 +31,7 @@ export function ClassificationForm({
 }: WorkflowProps & {
   transaction: LedgerTransaction;
   initialMode?: string;
+  inline?: { purposeId: string; choose: (id: string) => void };
   onCreateManualSource?: () => void;
 }): JSX.Element {
   const activePurposes = ledger.purposes.filter(
@@ -74,7 +78,7 @@ export function ClassificationForm({
   const [target, setTarget] = useState(
     initialMode === 'manual' && manualSources.length === 1
       ? (manualSources[0]?.id ?? '')
-      : '',
+      : (inline?.purposeId ?? ''),
   );
   const [trackedTxId, setTrackedTxId] = useState(transaction.id);
   const [rememberRule, setRememberRule] = useState(false);
@@ -151,13 +155,23 @@ export function ClassificationForm({
     if (event.target.name === 'mode') {
       const nextMode = event.target.value;
       setMode(nextMode);
+      inline?.choose('');
+
       setTarget(
         nextMode === 'manual' && manualSources.length === 1
           ? (manualSources[0]?.id ?? '')
           : '',
       );
     } else {
-      setTarget(event.target.value);
+      const value = event.target.value;
+      if (mode === 'purpose' || mode === 'goal') {
+        const goal = value.startsWith('goal:');
+        const id = value.slice(value.indexOf(':') + 1);
+        setMode(goal ? 'goal' : 'purpose');
+        setTarget(id);
+        inline?.choose(goal ? '' : id);
+        if (goal) setRememberRule(false);
+      } else setTarget(value);
     }
     setError('');
   }
@@ -181,10 +195,25 @@ export function ClassificationForm({
         ? 'Không có giao dịch ví nguồn thủ công ngược chiều cùng số tiền để ghép cặp.'
         : 'Vui lòng chọn giao dịch thủ công đối ứng trước khi xác nhận.';
     }
-    if (mode === 'goal') {
-      return 'Vui lòng chọn mục tiêu tiết kiệm cho khoản chi này trước khi xác nhận.';
+    if (hasGoals) {
+      return 'Chọn mục đích chi hoặc quỹ mục tiêu.';
     }
     return 'Vui lòng chọn ví mục đích cho giao dịch này trước khi xác nhận.';
+  }
+
+  /** Confirm without assigning a purpose or spending from a goal. @returns Save completion. */
+  async function skip(): Promise<void> {
+    if (pending) return;
+    try {
+      await onSave({
+        type: 'classifyTransaction',
+        transactionId: transaction.id,
+        operationId: crypto.randomUUID(),
+        skip: true,
+      });
+    } catch (failure) {
+      setError(failureMessage(failure));
+    }
   }
 
   /** Handles submit for the current view.
@@ -226,6 +255,7 @@ export function ClassificationForm({
             : mode === 'purpose'
               ? { purposeId: target }
               : {}),
+
           ...(trimmedPattern ? { rememberPattern: trimmedPattern } : {}),
           operationId,
         };
@@ -249,47 +279,54 @@ export function ClassificationForm({
     return (
       <option key={row.id} value={row.id}>
         {source?.name ?? ''}, {row.type === 'income' ? 'Thu' : 'Chi'}{' '}
-        {formatMoney(row.amount)}, {row.occurredAt.slice(0, 10)}, {row.note}
+        {formatMoney(row.amount)}, {formatDate(row.occurredAt.slice(0, 10))}
       </option>
     );
   }
 
-  const hasTargetOptions =
-    mode === 'purpose'
-      ? activePurposes.length > 0
-      : mode === 'goal'
-        ? activeGoals.length > 0
-        : mode === 'manual'
-          ? manualSources.length > 0
-          : mode === 'linked'
-            ? eligibleLinkedRows.length > 0
-            : mode === 'existing-manual'
-              ? eligibleManualRows.length > 0
-              : true;
+  const hasGoals = transaction.type === 'expense' && activeGoals.length > 0;
+  const choosingTarget = mode === 'purpose' || mode === 'goal';
+  const hasTargetOptions = choosingTarget
+    ? activePurposes.length > 0 || hasGoals
+    : mode === 'manual'
+      ? manualSources.length > 0
+      : mode === 'linked'
+        ? eligibleLinkedRows.length > 0
+        : mode === 'existing-manual'
+          ? eligibleManualRows.length > 0
+          : true;
 
-  const targetPlaceholder =
-    mode === 'purpose'
-      ? activePurposes.length > 0
+  const targetPlaceholder = choosingTarget
+    ? hasGoals
+      ? 'Chọn mục đích hoặc mục tiêu…'
+      : activePurposes.length
         ? 'Chọn ví mục đích…'
         : 'Chưa có ví mục đích đang hoạt động'
-      : mode === 'goal'
-        ? activeGoals.length > 0
-          ? 'Chọn mục tiêu tiết kiệm…'
-          : 'Chưa có mục tiêu tiết kiệm đang hoạt động'
-        : mode === 'manual'
-          ? manualSources.length > 0
-            ? 'Chọn ví nguồn thủ công (Tiền mặt, MoMo…)…'
-            : EMPTY_SOURCE_LABEL
-          : mode === 'existing-manual'
-            ? eligibleManualRows.length > 0
-              ? 'Chọn giao dịch thủ công đối ứng…'
-              : 'Không có giao dịch thủ công ngược chiều cùng số tiền'
-            : eligibleLinkedRows.length > 0
-              ? 'Chọn biến động ngân hàng đối ứng…'
-              : 'Không có biến động ngân hàng ngược chiều cùng số tiền';
+    : mode === 'manual'
+      ? manualSources.length > 0
+        ? 'Chọn ví nguồn thủ công (Tiền mặt, MoMo…)…'
+        : EMPTY_SOURCE_LABEL
+      : mode === 'existing-manual'
+        ? eligibleManualRows.length > 0
+          ? 'Chọn giao dịch thủ công đối ứng…'
+          : 'Không có giao dịch thủ công ngược chiều cùng số tiền'
+        : eligibleLinkedRows.length > 0
+          ? 'Chọn biến động ngân hàng đối ứng…'
+          : 'Không có biến động ngân hàng ngược chiều cùng số tiền';
 
   const pairing =
     mode === 'manual' || mode === 'existing-manual' || mode === 'linked';
+  const counterpart = (
+    mode === 'linked'
+      ? eligibleLinkedRows
+      : mode === 'existing-manual'
+        ? eligibleManualRows
+        : []
+  ).find(
+    /** Find selected transfer leg. @param row Candidate. @returns Match. */ (
+      row,
+    ) => row.id === target,
+  );
   const modeHelperText = pairing ? 'Chuyển nội bộ không tính vào thu chi.' : '';
 
   const otherLinkedNames = linkedSources
@@ -309,9 +346,6 @@ export function ClassificationForm({
     )
     .join(', ');
 
-  const showGoalOption =
-    transaction.type === 'expense' &&
-    (activeGoals.length > 0 || mode === 'goal');
   const showExistingManualOption =
     apiMode && (eligibleManualRows.length > 0 || mode === 'existing-manual');
   const showLinkedOption = eligibleLinkedRows.length > 0 || mode === 'linked';
@@ -322,46 +356,57 @@ export function ClassificationForm({
     .join('/');
 
   return (
-    <form inert={pending} className="phase2-form" onSubmit={submit}>
-      <div className="classify-tx-card">
-        <div className="classify-tx-top">
-          <div className="classify-tx-meta">
-            <span
-              className={`phase2-badge ${transaction.type === 'income' ? 'phase2-badge--ok' : ''}`}
+    <form
+      inert={pending}
+      className="phase2-form classification-form"
+      onSubmit={submit}
+    >
+      {!inline && (
+        <div className="classify-tx-card">
+          <div className="classify-tx-top">
+            <div className="classify-tx-meta">
+              <span
+                className={`phase2-badge ${transaction.type === 'income' ? 'phase2-badge--ok' : ''}`}
+              >
+                {transaction.type === 'income' ? 'Khoản thu' : 'Khoản chi'}
+              </span>
+              <span>
+                {[currentSource?.name, occurredDateLabel]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </span>
+            </div>
+            <strong
+              className={`classify-tx-amount${transaction.type === 'income' ? ' is-income' : ''}`}
             >
-              {transaction.type === 'income' ? 'Khoản thu' : 'Khoản chi'}
-            </span>
-            <span>
-              {[currentSource?.name, occurredDateLabel]
-                .filter(Boolean)
-                .join(' · ')}
-            </span>
+              {transaction.type === 'income' ? '+' : '−'}
+              {formatMoney(transaction.amount)}
+            </strong>
           </div>
-          <strong
-            className={`classify-tx-amount${transaction.type === 'income' ? ' is-income' : ''}`}
-          >
-            {transaction.type === 'income' ? '+' : '−'}
-            {formatMoney(transaction.amount)}
-          </strong>
+          {transaction.note && (
+            <p className="classify-tx-note" title={transaction.note}>
+              {transaction.note}
+            </p>
+          )}
         </div>
-        {transaction.note && (
-          <p className="classify-tx-note" title={transaction.note}>
-            {transaction.note}
-          </p>
-        )}
-      </div>
+      )}
       <Field label="Phân loại là" id="classify-mode">
-        <select id="classify-mode" name="mode" value={mode} onChange={change}>
+        <select
+          id="classify-mode"
+          name="mode"
+          value={choosingTarget ? 'purpose' : mode}
+          onChange={change}
+        >
           {apiMode && transaction.type === 'income' ? (
             <option value="income">Khoản thu thực tế</option>
           ) : (
             <option value="purpose">
               {transaction.type === 'income'
                 ? 'Khoản thu theo mục đích'
-                : 'Chi tiêu theo ví mục đích'}
+                : 'Khoản chi'}
             </option>
           )}
-          {showGoalOption && <option value="goal">Chi từ quỹ mục tiêu</option>}
+
           <option value="manual">
             {transaction.type === 'income'
               ? 'Chuyển tiền từ ví khác'
@@ -387,16 +432,33 @@ export function ClassificationForm({
               ? 'Ví thủ công đối ứng'
               : mode === 'linked' || mode === 'existing-manual'
                 ? 'Biến động đối ứng'
-                : mode === 'goal'
-                  ? 'Mục tiêu'
+                : hasGoals
+                  ? 'Mục đích / Mục tiêu'
                   : 'Ví mục đích'
           }
           id="classify-target"
+          className="classification-target"
         >
+          {inline && choosingTarget && (
+            <button
+              type="button"
+              className="text-link classification-skip"
+              title="Xác nhận giao dịch không gắn mục đích"
+              disabled={pending}
+              onClick={skip}
+            >
+              Bỏ qua
+            </button>
+          )}
           <select
             id="classify-target"
+            className={
+              mode === 'goal' || mode === 'purpose'
+                ? 'transaction-target'
+                : undefined
+            }
             name="target"
-            value={target}
+            value={choosingTarget && target ? mode + ':' + target : target}
             onChange={change}
             disabled={!hasTargetOptions}
           >
@@ -406,26 +468,13 @@ export function ClassificationForm({
             >
               {targetPlaceholder}
             </option>
-            {mode === 'purpose' &&
-              activePurposes.map(
-                /** Transforms one element for the caller. @param purpose Purpose wallet. @returns Transformed element. */ (
-                  purpose,
-                ) => (
-                  <option key={purpose.id} value={purpose.id}>
-                    {purpose.name}
-                  </option>
-                ),
-              )}
-            {mode === 'goal' &&
-              activeGoals.map(
-                /** Transforms one element for the caller. @param goal Savings goal. @returns Transformed element. */ (
-                  goal,
-                ) => (
-                  <option key={goal.id} value={goal.id}>
-                    {goal.name}, đang dành {formatMoney(goal.held)}
-                  </option>
-                ),
-              )}
+            {choosingTarget && (
+              <TargetOptions
+                purposes={activePurposes}
+                goals={hasGoals ? activeGoals : []}
+                showGoalBalance={false}
+              />
+            )}
             {mode === 'manual' &&
               manualSources.map(
                 /** Transforms one element for the caller. @param source Source wallet. @returns Transformed element. */ (
@@ -440,10 +489,15 @@ export function ClassificationForm({
             {mode === 'linked' && eligibleLinkedRows.map(linkedOption)}
             {mode === 'existing-manual' && eligibleManualRows.map(linkedOption)}
           </select>
+          {counterpart && (
+            <p className="caption pending-note">
+              {counterpart.note || 'Không có ghi chú'}
+            </p>
+          )}
         </Field>
       )}
       {mode === 'purpose' && transaction.type === 'expense' && (
-        <div className="phase2-plan-row">
+        <div className="pending-remember">
           <label className="checkbox-row">
             <input
               type="checkbox"
@@ -457,9 +511,7 @@ export function ClassificationForm({
                 }
               }
             />
-            <span>
-              Nhớ từ khóa gợi ý cho lần sau (chỉ điền sẵn, không tự chốt)
-            </span>
+            <span>Gợi ý theo từ khóa lần sau</span>
           </label>
           {rememberRule && (
             <Field label="Từ khóa nhận diện" id="classify-rule-pattern">

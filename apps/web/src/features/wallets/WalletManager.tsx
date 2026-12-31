@@ -42,6 +42,7 @@ import { TransactionDetails } from './TransactionDetails';
 import { TransactionHistory } from './TransactionHistory';
 import { TransferForm } from './TransferForm';
 import { WalletTotals } from './WalletTotals';
+import { PendingInbox } from './PendingInbox';
 import { WalletCardGrid } from './WalletCardGrid';
 import { WalletForm } from './WalletForm';
 import { reconcileSePayBalance } from './sepay-reconciliation';
@@ -336,7 +337,11 @@ export function WalletManager({
         setDialog(null);
         setReview(null);
         setDismissed(routeKey);
-        setNotice(notice);
+        setNotice(
+          command.type === 'classifyTransaction' && command.skip
+            ? 'Đã xác nhận giao dịch không gắn mục đích.'
+            : notice,
+        );
       } finally {
         setPending(false);
       }
@@ -486,7 +491,7 @@ export function WalletManager({
           : command.type === 'batchClassifyTransactions'
             ? `Đã duyệt ${command.items.length} giao dịch.`
             : command.type === 'classifyTransaction' && command.skip
-              ? 'Đã bỏ qua giao dịch.'
+              ? 'Đã xác nhận giao dịch không gắn mục đích.'
               : 'Đã phân loại giao dịch.',
       );
     } catch (failure) {
@@ -741,7 +746,7 @@ export function WalletManager({
             ? mobile
               ? null
               : sandboxQuotaBadge
-            : section === 'transactions'
+            : section === 'transactions' || section === 'pending'
               ? getManualUsage(ledger, getScenarioDate()) >= 180
                 ? sandboxQuotaBadge
                 : null
@@ -878,6 +883,16 @@ export function WalletManager({
             }
           }
         />
+      ) : section === 'pending' ? (
+        <PendingInbox
+          ledger={ledger}
+          waiting={waiting}
+          pending={pending}
+          onQuickClassify={quickClassify}
+          onSubmitClassification={submitCommand}
+          onCreateManual={createManualSourceForClassification}
+          dialogOpen={Boolean(currentDialog)}
+        />
       ) : (
         <WalletCardGrid
           actions={
@@ -930,7 +945,7 @@ export function WalletManager({
           purposes={purposes}
           budgets={budgets}
           archived={archived}
-          waiting={waiting}
+
           focusedSourceId={focusedSourceId}
           focusedSourceRef={focusedSourceRef}
           pending={pending}
@@ -946,7 +961,6 @@ export function WalletManager({
               setReview({ ...command, operationId: crypto.randomUUID() });
             }
           }
-          onQuickClassify={quickClassify}
         />
       )}
 

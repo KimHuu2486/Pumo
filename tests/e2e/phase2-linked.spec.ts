@@ -53,12 +53,26 @@ async function linkedPairs({ page }: { page: Page }): Promise<void> {
   await sync(page, 'Ngân hàng B');
   await page.goto('./#/wallets/pending');
   await expect(page.locator('.wallet-inbox-row')).toHaveCount(2);
+  const search = page.getByRole('searchbox', { name: 'Tìm giao dịch' });
+  await search.fill('ngan hang a');
+  await expect(page.locator('.pending-item')).toHaveCount(1);
+  await search.clear();
+  await page.getByRole('button', { name: 'Lọc', exact: true }).click();
+  await page
+    .getByLabel('Loại giao dịch', { exact: true })
+    .selectOption('income');
+  await expect(page.locator('.pending-item')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Đặt lại' }).click();
+  await expect(page.locator('.pending-item')).toHaveCount(2);
   await page
     .locator('.wallet-inbox-row')
     .first()
     .getByRole('button', { name: 'Phân loại ngay' })
     .click();
+  await expect(page.locator('.pending-panel')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByRole('button', { name: 'Để sau', exact: true }).click();
+  await expect(page.locator('.pending-panel')).toHaveCount(0);
   await expect(page.locator('.wallet-inbox-row')).toHaveCount(2);
   await page
     .locator('.wallet-inbox-row')
@@ -147,7 +161,7 @@ async function classify({ page }: { page: Page }): Promise<void> {
   await page.goto('./#/wallets/pending');
   await page.getByRole('button', { name: 'Phân loại ngay' }).click();
   await page
-    .getByLabel('Ví mục đích', { exact: true })
+    .getByLabel(/^(Ví mục đích|Mục đích \/ Mục tiêu)$/)
     .selectOption({ index: 1 });
   await page.getByRole('button', { name: 'Lưu phân loại' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -155,9 +169,7 @@ async function classify({ page }: { page: Page }): Promise<void> {
   expect(after.sources).toEqual(before.sources);
   expect(after.transactions).toHaveLength(before.transactions.length);
   expect(after.transactions.at(-1)?.classification).toBe('confirmed');
-  await expect(
-    page.getByText(/Không có giao dịch chờ phân loại/),
-  ).toBeVisible();
+  await expect(page.getByText('Đã phân loại tất cả giao dịch')).toBeVisible();
 }
 test(
   'U210 classify a pending expense without debiting linked balance again',

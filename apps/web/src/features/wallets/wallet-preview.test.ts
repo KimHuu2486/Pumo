@@ -1,5 +1,6 @@
 /** Purpose: Verify pure impact preview calculations for balance, budget, goal diffs and command explanations. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { formatMoney } from '../../app/domain/money';
 import { businessNow } from '../../app/data/api-client';
 import { createPhase2Ledger } from '../../app/data/phase2-fixture';
 import { applyFinance } from '../../app/domain/phase2-finance';
@@ -342,5 +343,46 @@ describe(
         ]);
       },
     );
+  },
+);
+
+it(
+  'displays the same transfer direction and amount from either leg',
+  /** Check transfer labels. @returns Nothing. */ () => {
+    const before = createPhase2Ledger();
+    const [from, to] = before.sources;
+    const debit = {
+      ...before.transactions[0]!,
+      id: 'out',
+      sourceId: from!.id,
+      type: 'expense' as const,
+      amount: 120000,
+    };
+    const credit = {
+      ...debit,
+      id: 'in',
+      sourceId: to!.id,
+      type: 'income' as const,
+    };
+    before.transactions = [debit, credit];
+    for (const [tx, other] of [
+      [debit, credit],
+      [credit, debit],
+    ] as const) {
+      const result = computeImpactPreview({
+        before,
+        after: before,
+        isApiMode: false,
+        command: {
+          type: 'pairLinkedTransactions',
+          transactionId: tx.id,
+          counterpartId: other.id,
+          operationId: 'pair',
+        },
+      });
+      expect(result.explanation).toContain(
+        from!.name + ' → ' + to!.name + ' · ' + formatMoney(120000),
+      );
+    }
   },
 );

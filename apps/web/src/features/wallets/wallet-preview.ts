@@ -107,11 +107,44 @@ export function computeImpactPreview({
   if (
     command.type === 'pairLinkedManual' ||
     command.type === 'pairLinkedTransactions'
-  )
+  ) {
+    const tx = before.transactions.find(
+      /** Find first leg. @param item Transaction. @returns Match. */ (item) =>
+        item.id === command.transactionId,
+    );
+    const otherId =
+      command.type === 'pairLinkedManual'
+        ? command.manualSourceId
+        : before.transactions.find(
+            /** Find second leg. @param item Transaction. @returns Match. */ (
+              item,
+            ) => item.id === command.counterpartId,
+          )?.sourceId;
+    const first = before.sources.find(
+      /** Resolve wallet. @param item Source. @returns Match. */ (item) =>
+        item.id === tx?.sourceId,
+    );
+    const other = before.sources.find(
+      /** Resolve wallet. @param item Source. @returns Match. */ (item) =>
+        item.id === otherId,
+    );
     explanation =
       command.type === 'pairLinkedManual'
         ? 'Tạo giao dịch đối ứng ở ví thủ công, không tính vào thu chi.'
         : 'Ghép hai biến động thành chuyển nội bộ, không tính vào thu chi.';
+    if (tx && first && other) {
+      const [from, to] =
+        tx.type === 'expense' ? [first, other] : [other, first];
+      explanation =
+        from.name +
+        ' → ' +
+        to.name +
+        ' · ' +
+        formatMoney(tx.amount) +
+        '. ' +
+        explanation;
+    }
+  }
   if (command.type === 'linkSource')
     explanation = !isApiMode
       ? 'Mô phỏng cục bộ: thay số dư hiện tại bằng snapshot tài khoản mẫu, không tạo thu nhập.'
