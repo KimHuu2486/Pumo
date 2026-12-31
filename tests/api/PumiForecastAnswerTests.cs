@@ -72,7 +72,7 @@ public sealed class PumiForecastAnswerTests : IDisposable
         Assert.Null(balance.Answer!.Forecasts);
         Assert.Equal(BalanceText, balance.Message);
         Assert.Null(suggestion.Suggestion!.Forecasts);
-        Assert.Equal("Gợi ý điều chỉnh 200.000 ₫ từ tiền chưa phân bổ sang Ăn uống. Căn cứ: Tiền chưa phân bổ khả dụng là 500.000 ₫. Ăn uống đang được cấp 1.000.000 ₫, đã chi 800.000 ₫, còn 200.000 ₫. Mở Phân bổ để kiểm tra và xác nhận.", suggestion.Message);
+        Assert.Equal("Gợi ý điều chỉnh 200.000 ₫ từ tiền chưa phân bổ sang Ăn uống.\n\nCăn cứ: Tiền chưa phân bổ khả dụng là 500.000 ₫. Ăn uống đang được cấp 1.000.000 ₫, đã chi 800.000 ₫, còn 200.000 ₫.\n\nMở Phân bổ để kiểm tra và xác nhận.", suggestion.Message);
         Assert.DoesNotContain("\"forecasts\"", JsonSerializer.Serialize(new[] { balance, suggestion }, JsonSerializerOptions.Web));
         Assert.Empty(_ledger.ReportWindows);
     }
@@ -96,7 +96,7 @@ public sealed class PumiForecastAnswerTests : IDisposable
         Assert.EndsWith(Warning, response.Message);
         if (prompt == Balance)
         {
-            Assert.Equal($"{BalanceText} {Warning}", response.Message);
+            Assert.Equal($"{BalanceText}\n\n{Warning}", response.Message);
         }
 
         _clock.Advance(TimeSpan.FromDays(1));
@@ -151,7 +151,7 @@ public sealed class PumiForecastAnswerTests : IDisposable
         var result = await Assistant().QueryAsync(_user, Guid.NewGuid(), "Các ví mục đích còn lại bao nhiêu?");
         Assert.Equal(6, result.Answer!.Forecasts!.Count);
         Assert.Contains(result.Answer.Forecasts, f => f.Name == "Sách" && f.Status == "on-track");
-        Assert.EndsWith("Bếp đã vượt ngân sách 100.000 ₫. Du lịch đã vượt ngân sách 200.000 ₫. Cafe đã dùng hết ngân sách kỳ này.", result.Message);
+        Assert.EndsWith("Bếp đã vượt ngân sách 100.000 ₫.\n\nDu lịch đã vượt ngân sách 200.000 ₫.\n\nCafe đã dùng hết ngân sách kỳ này.", result.Message);
         Assert.DoesNotContain("Theo ", result.Message);
         AssertReportWindows();
     }
@@ -166,7 +166,7 @@ public sealed class PumiForecastAnswerTests : IDisposable
         var request = Guid.NewGuid();
         var result = await assistant.QueryAsync(_user, request, prompt);
         Assert.Equal(
-            $"Từ mai đến hết kỳ (30/11) còn 10 ngày, Ăn uống còn 200.000 ₫, tức khoảng 20.000 ₫ mỗi ngày. {BalanceText} " +
+            $"Từ mai đến hết kỳ (30/11) còn 10 ngày, Ăn uống còn 200.000 ₫, tức khoảng 20.000 ₫ mỗi ngày.\n\n{BalanceText}\n\n" +
             "Theo nhịp chi hiện tại, Ăn uống có khả năng vượt ngân sách từ khoảng ngày 26/11/2026, đến cuối kỳ vượt khoảng 200.000 ₫.",
             result.Message);
 
@@ -178,9 +178,9 @@ public sealed class PumiForecastAnswerTests : IDisposable
     }
 
     [Theory]
-    [InlineData(600_000, 1, 0, "Từ mai đến hết kỳ (30/11) còn 10 ngày, Ăn uống còn 400.000 ₫, tức khoảng 40.000 ₫ mỗi ngày. ")]
-    [InlineData(800_000, 3, 10, "Hôm nay là ngày cuối kỳ, Ăn uống còn 200.000 ₫. ")]
-    [InlineData(1_000_000, 3, 0, "Ăn uống đã dùng hết ngân sách kỳ này. ")]
+    [InlineData(600_000, 1, 0, "Từ mai đến hết kỳ (30/11) còn 10 ngày, Ăn uống còn 400.000 ₫, tức khoảng 40.000 ₫ mỗi ngày.\n\n")]
+    [InlineData(800_000, 3, 10, "Hôm nay là ngày cuối kỳ, Ăn uống còn 200.000 ₫.\n\n")]
+    [InlineData(1_000_000, 3, 0, "Ăn uống đã dùng hết ngân sách kỳ này.\n\n")]
     [InlineData(1_100_000, 3, 0, "Ăn uống đã vượt ngân sách 100.000 ₫, không còn tiền")]
     public async Task DailyQuestion_CoversSparseDataLastDayAndNoMoneyLeft(long spent, int entries, int daysLater, string start)
     {

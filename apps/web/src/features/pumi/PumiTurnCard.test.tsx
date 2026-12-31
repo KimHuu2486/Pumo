@@ -51,6 +51,28 @@ describe(
   'PumiTurnCard clarify actions',
   /** Groups clarify action assertions. @returns No value. */ () => {
     it(
+      'groups plain bullets and highlights amounts without interpreting markup',
+      /** Check text safety and adjacent monetary rows. @returns Nothing. */ () => {
+        const html = renderCard(
+          makeClarifyTurn({
+            result: {
+              kind: 'answer',
+              message:
+                'Tuần qua (01/11/2026–07/11/2026)\n- Chi 30.000 ₫\n• Thu +100.000 ₫\n\n<img src=x>',
+            },
+          }),
+        );
+        expect(html).toContain(
+          '<ul><li>Chi <strong class="pumi-reply-amount">30.000 ₫</strong></li><li>Thu <strong class="pumi-reply-amount">+100.000 ₫</strong></li></ul>',
+        );
+        expect(html).toContain(
+          '<span class="pumi-reply-range">(01/11/2026–07/11/2026)</span>',
+        );
+        expect(html).toContain('<p>&lt;img src=x&gt;</p>');
+      },
+    );
+
+    it(
       'hides wallet chips and manual entry for conversational clarify replies',
       /** Ensures general clarify replies stay clean. @returns No value. */ () => {
         const html = renderCard(makeClarifyTurn());

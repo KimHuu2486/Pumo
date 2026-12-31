@@ -208,8 +208,7 @@ public static partial class TelegramGroupExpenseParser
     }
 
     /// <summary>Formats an integer VND amount using Vietnamese thousand separators.</summary>
-    public static string FormatVnd(long amount) =>
-        $"{amount.ToString("#,0", CultureInfo.InvariantCulture).Replace(',', '.')} ₫";
+    public static string FormatVnd(long amount) => PumiMessageFormatter.FormatVnd(amount);
 
     private static List<ParsedGroupDebtor> BuildAnonymousDebtors(int participantCount) =>
         Enumerable.Range(2, participantCount - 1)
@@ -498,7 +497,7 @@ public sealed class TelegramGroupExpenseService(
 
             var payerKey = NormalizePersonKey(expense.PayerDisplayName, expense.PayerTelegramUserId);
             var remainingTotal = unpaid.Sum(s => s.AmountVnd);
-            sb.Append($"\n• {expense.Description} — {TelegramGroupExpenseParser.FormatVnd(expense.TotalAmountVnd)} ({expense.PayerDisplayName} trả, còn {TelegramGroupExpenseParser.FormatVnd(remainingTotal)})");
+            sb.Append($"\n• {expense.Description} · {TelegramGroupExpenseParser.FormatVnd(expense.TotalAmountVnd)}\n   {expense.PayerDisplayName} còn nhận {TelegramGroupExpenseParser.FormatVnd(remainingTotal)}");
 
             foreach (var share in unpaid)
             {
@@ -682,10 +681,10 @@ public sealed class TelegramGroupExpenseService(
             : "";
 
         var sb = new StringBuilder();
-        sb.Append($"🧾 {expense.Description} — {TelegramGroupExpenseParser.FormatVnd(expense.TotalAmountVnd)}");
-        sb.Append($"\n• Chia đều {expense.ParticipantCount} người: {TelegramGroupExpenseParser.FormatVnd(perPerson)}/người{remainderNote}");
+        sb.Append($"🧾 {expense.Description} · {TelegramGroupExpenseParser.FormatVnd(expense.TotalAmountVnd)}");
+        sb.Append($"\n\n• Chia đều {expense.ParticipantCount} người: {TelegramGroupExpenseParser.FormatVnd(perPerson)}/người{remainderNote}");
         sb.Append($"\n• {expense.PayerDisplayName} trả trước, cần nhận lại: {TelegramGroupExpenseParser.FormatVnd(receivable)}");
-        sb.Append("\n\nBấm nút bên dưới khi có người đã trả:");
+        sb.Append("\n\nChọn người đã trả bên dưới.");
 
         var unpaid = expense.Shares.Where(s => s.PaidAt is null).Take(MaxInlineShareButtons).ToList();
         var keyboard = BuildShareKeyboard(unpaid, expense.Id);

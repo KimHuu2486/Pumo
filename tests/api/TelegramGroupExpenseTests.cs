@@ -109,6 +109,7 @@ public sealed class TelegramGroupExpenseTests
         await SendMsg("g-hotpot", "-1001", "u1", "Thức", "@PumiPumoStagingBot hôm nay đi ăn lẩu 680k, chia đều 4 người, tôi trả trước");
         Assert.Single(bot.SentMessages);
         var hotpotReply = bot.SentMessages.Last();
+        Assert.Contains("\n\n• Chia đều", hotpotReply.Text);
         Assert.Contains("170.000 ₫/người", hotpotReply.Text);
         Assert.Contains("510.000 ₫", hotpotReply.Text);
         var allButtons = hotpotReply.Keyboard!.SelectMany(r => r).ToList();

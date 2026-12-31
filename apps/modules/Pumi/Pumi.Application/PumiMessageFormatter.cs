@@ -97,16 +97,16 @@ internal static class PumiMessageFormatter
             return $"{w.Name}: {FormatVnd(w.BalanceVnd ?? 0)}{timeNote}.";
         });
 
-        var result = string.Join(" ", parts);
+        var result = payload.Wallets.Count == 1 ? parts.Single() : "• " + string.Join("\n• ", parts);
         if (payload.HasUnknownData && payload.UnknownReason is not null && !result.Contains(payload.UnknownReason, StringComparison.Ordinal))
         {
-            result = $"{result} {payload.UnknownReason}";
+            result = $"{result}\n\n{payload.UnknownReason}";
         }
 
         var daily = BuildDailyAmounts(payload);
         return daily.Length == 0
             ? AppendForecasts(result, payload.Forecasts)
-            : AppendForecasts($"{daily} {result}", payload.Forecasts, includeSafeDaily: false);
+            : AppendForecasts($"{daily}\n\n{result}", payload.Forecasts, includeSafeDaily: false);
     }
 
     /// <summary>Answers "how much per day" directly for each purpose with confirmed figures.</summary>
@@ -117,7 +117,7 @@ internal static class PumiMessageFormatter
             return "";
         }
 
-        return string.Join(" ", payload.Wallets
+        return string.Join("\n", payload.Wallets
             .Where(w => w is { WalletKind: "purpose", IsUnknown: false, RemainingVnd: not null })
             .Select(w => Math.Min(w.RemainingVnd!.Value, (w.AllocatedVnd ?? 0) - (w.SpentVnd ?? 0)) switch
             {
@@ -144,16 +144,16 @@ internal static class PumiMessageFormatter
 
         var sb = new StringBuilder();
         sb.Append(CultureInfo.InvariantCulture,
-            $"{payload.ScopeLabel} ({rangeLabel}): Tổng thu {FormatVnd(payload.TotalIncomeVnd ?? 0)}, tổng chi {FormatVnd(payload.TotalExpenseVnd ?? 0)} (đã loại chuyển nội bộ).");
+            $"{payload.ScopeLabel} ({rangeLabel})\n• Tổng thu {FormatVnd(payload.TotalIncomeVnd ?? 0)}\n• Tổng chi {FormatVnd(payload.TotalExpenseVnd ?? 0)}\n\nĐã loại chuyển nội bộ.");
         if (payload.UnclassifiedExpenseVnd > 0 || payload.GoalExpenseVnd > 0)
         {
             sb.Append(CultureInfo.InvariantCulture,
-                $" Trong đó chi chưa phân loại {FormatVnd(payload.UnclassifiedExpenseVnd)}, chi bằng tiền mục tiêu {FormatVnd(payload.GoalExpenseVnd)}.");
+                $"\nTrong đó chi chưa phân loại {FormatVnd(payload.UnclassifiedExpenseVnd)}, chi bằng tiền mục tiêu {FormatVnd(payload.GoalExpenseVnd)}.");
         }
 
         if (payload.HasUnknownData && payload.UnknownReason is not null)
         {
-            sb.Append(' ').Append(payload.UnknownReason);
+            sb.Append("\n\n").Append(payload.UnknownReason);
         }
 
         return sb.ToString();
@@ -163,25 +163,25 @@ internal static class PumiMessageFormatter
     {
         var sb = new StringBuilder();
         sb.Append(CultureInfo.InvariantCulture,
-            $"Phạm vi: {payload.ScopeLabel}, đã loại chuyển nội bộ. Kỳ đầu ({payload.FirstFrom:dd/MM/yyyy}–{payload.FirstTo:dd/MM/yyyy}) chi {FormatVnd(payload.FirstExpenseVnd)}; kỳ sau ({payload.SecondFrom:dd/MM/yyyy}–{payload.SecondTo:dd/MM/yyyy}) chi {FormatVnd(payload.SecondExpenseVnd)}; chênh lệch {(payload.DifferenceVnd > 0 ? "+" : "")}{FormatVnd(payload.DifferenceVnd)}. ");
+            $"Phạm vi: {payload.ScopeLabel}, đã loại chuyển nội bộ.\n• Kỳ đầu ({payload.FirstFrom:dd/MM/yyyy}–{payload.FirstTo:dd/MM/yyyy}) chi {FormatVnd(payload.FirstExpenseVnd)}\n• Kỳ sau ({payload.SecondFrom:dd/MM/yyyy}–{payload.SecondTo:dd/MM/yyyy}) chi {FormatVnd(payload.SecondExpenseVnd)}\n\nChênh lệch {(payload.DifferenceVnd > 0 ? "+" : "")}{FormatVnd(payload.DifferenceVnd)}. ");
         sb.Append(payload.BaseIsZero
-            ? "Kỳ gốc bằng 0 nên chỉ nêu chênh lệch bằng tiền, không tính tỷ lệ phần trăm. "
-            : string.Create(CultureInfo.InvariantCulture, $"Biến động {payload.ChangePercent:0.0}%. "));
+            ? "Kỳ gốc bằng 0 nên chỉ nêu chênh lệch bằng tiền, không tính tỷ lệ phần trăm."
+            : string.Create(CultureInfo.InvariantCulture, $"Biến động {payload.ChangePercent:0.0}%."));
 
         if (payload.Contributions.Count > 0)
         {
-            var top = string.Join("; ", payload.Contributions.Take(3).Select(c => $"{c.Name}: {(c.DeltaVnd > 0 ? "+" : "")}{FormatVnd(c.DeltaVnd)}"));
-            sb.Append(CultureInfo.InvariantCulture, $"Các khoản đóng góp chính: {top}. ");
+            var top = string.Join("\n• ", payload.Contributions.Take(3).Select(c => $"{c.Name}: {(c.DeltaVnd > 0 ? "+" : "")}{FormatVnd(c.DeltaVnd)}"));
+            sb.Append(CultureInfo.InvariantCulture, $"\nCác khoản đóng góp chính\n• {top}");
         }
 
         if (payload.UnclassifiedExpenseVnd > 0 || payload.GoalExpenseVnd > 0)
         {
-            sb.Append(CultureInfo.InvariantCulture, $"Lưu ý gồm chi chưa phân loại ({FormatVnd(payload.UnclassifiedExpenseVnd)}) và chi bằng tiền mục tiêu ({FormatVnd(payload.GoalExpenseVnd)}). ");
+            sb.Append(CultureInfo.InvariantCulture, $"\nLưu ý gồm chi chưa phân loại ({FormatVnd(payload.UnclassifiedExpenseVnd)}) và chi bằng tiền mục tiêu ({FormatVnd(payload.GoalExpenseVnd)}).");
         }
 
         if (payload.HasIncompleteData && payload.IncompleteReason is not null)
         {
-            sb.Append(payload.IncompleteReason);
+            sb.Append("\n").Append(payload.IncompleteReason);
         }
 
         return sb.ToString().Trim();
@@ -197,7 +197,7 @@ internal static class PumiMessageFormatter
         var source = payload.FromPurposeId.HasValue
             ? $"từ phần chưa chi của {payload.FromPurposeName}"
             : "từ tiền chưa phân bổ";
-        var message = $"Gợi ý điều chỉnh {FormatVnd(payload.SuggestedAmountVnd ?? 0)} {source} sang {payload.TargetPurposeName}. Căn cứ: {payload.Basis} Mở Phân bổ để kiểm tra và xác nhận.";
+        var message = $"Gợi ý điều chỉnh {FormatVnd(payload.SuggestedAmountVnd ?? 0)} {source} sang {payload.TargetPurposeName}.\n\nCăn cứ: {payload.Basis}\n\nMở Phân bổ để kiểm tra và xác nhận.";
         return AppendForecasts(message, payload.Forecasts);
     }
 
@@ -212,7 +212,7 @@ internal static class PumiMessageFormatter
         var sb = new StringBuilder(message);
         foreach (var insight in BuildInsights(forecasts, includeSafeDaily))
         {
-            sb.Append(' ').Append(insight.Message);
+            sb.Append("\n\n").Append(insight.Message);
         }
 
         return sb.ToString();

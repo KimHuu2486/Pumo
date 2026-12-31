@@ -222,7 +222,7 @@ public sealed class PumiTelegramBotTests
         // Expense message creates pending draft with inline keyboard buttons
         await service.HandleWebhookUpdateAsync(new TelegramBotIncomingUpdate("u-exp-1", "1001", "private", "2001", "Thức", "Chi ăn sáng 30k"));
         var draftMsg = fakeBot.SentMessages.Last();
-        Assert.Contains("30.000 đ", draftMsg.Text);
+        Assert.Contains("30.000 ₫", draftMsg.Text);
         Assert.NotNull(draftMsg.Keyboard);
         var flatButtons = draftMsg.Keyboard!.SelectMany(r => r).ToList();
         var bankButton = flatButtons.First(b => b.Text.Contains("MBbank"));
