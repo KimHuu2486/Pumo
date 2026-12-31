@@ -129,12 +129,80 @@ public sealed class LedgerService(
     public Task<List<EntrySummary>> ListEntriesAsync(Guid userId, int limit, CancellationToken ct = default, int offset = 0, bool? isClassified = null) =>
         store.ListEntriesAsync(userId, Math.Clamp(limit, 1, 200), Math.Max(0, offset), ct, isClassified);
 
-    /// <summary>Assigns an active purpose wallet to an eligible ledger entry.</summary>
-    public Task<EntrySummary> ClassifyAsync(Guid userId, Guid entryId, Guid? purposeId, CancellationToken ct = default, string? note = null) =>
+    /// <summary>Assigns an active purpose wallet (or skips) for an eligible synced ledger entry and optionally saves a suggest-only keyword rule.</summary>
+    public Task<EntrySummary> ClassifyAsync(
+        Guid userId,
+        Guid entryId,
+        Guid? purposeId,
+        CancellationToken ct = default,
+        string? note = null,
+        bool skip = false,
+        string? rememberPattern = null) =>
         unitOfWork.ExecuteInTransactionAsync(async token =>
         {
             await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Owner, token);
-            return await ClassifyInTransactionAsync(userId, entryId, purposeId, token, note);
+            return await ClassifyInTransactionAsync(userId, entryId, purposeId, token, note, skip, rememberPattern);
+        }, ct: ct);
+
+    /// <summary>Atomically classifies or skips up to 100 pending synced ledger entries in one owner-locked transaction.</summary>
+    public Task<BatchClassifyResult> BatchClassifyAsync(
+        Guid userId,
+        IReadOnlyList<BatchClassifyItem> items,
+        CancellationToken ct = default)
+    {
+        if (items is null || items.Count is < 1 or > 100)
+        {
+            throw new LedgerRuleException("Chọn từ 1 đến 100 giao dịch để phân loại.");
+        }
+
+        return unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Owner, token);
+            var seen = new HashSet<Guid>();
+            var entries = new List<EntrySummary>(items.Count);
+            var classifiedCount = 0;
+            var skippedCount = 0;
+            foreach (var item in items)
+            {
+                if (!seen.Add(item.EntryId)) continue;
+                var summary = await ClassifyInTransactionAsync(userId, item.EntryId, item.PurposeWalletId, token, item.Note, item.Skip);
+                entries.Add(summary);
+                if (item.Skip) skippedCount++;
+                else classifiedCount++;
+            }
+
+            return new BatchClassifyResult(classifiedCount, skippedCount, entries);
+        }, ct: ct);
+    }
+
+    /// <summary>Lists the user's saved suggest-only keyword classification rules.</summary>
+    public Task<List<ClassificationRuleSummary>> ListClassificationRulesAsync(Guid userId, CancellationToken ct = default) =>
+        store.ListClassificationRulesAsync(userId, ct);
+
+    /// <summary>Creates or updates a suggest-only keyword classification rule for an active expense purpose wallet.</summary>
+    public Task<ClassificationRuleSummary> UpsertClassificationRuleAsync(
+        Guid userId,
+        string pattern,
+        bool isExpense,
+        Guid purposeWalletId,
+        CancellationToken ct = default) =>
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Owner, token);
+            var rule = await UpsertRuleInTransactionAsync(userId, pattern, isExpense, purposeWalletId, token);
+            await store.SaveChangesAsync(token);
+            return new ClassificationRuleSummary(rule.Id, rule.Pattern, rule.IsExpense, rule.PurposeWalletId, rule.CreatedAt);
+        }, ct: ct);
+
+    /// <summary>Deletes a saved classification rule owned by the user (idempotent).</summary>
+    public Task DeleteClassificationRuleAsync(Guid userId, Guid ruleId, CancellationToken ct = default) =>
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Owner, token);
+            var rule = await store.FindClassificationRuleByIdAsync(userId, ruleId, token);
+            if (rule is null) return;
+            store.RemoveClassificationRule(rule);
+            await store.SaveChangesAsync(token);
         }, ct: ct);
 
     /// <summary>Records a manual entry within an owner-locked transaction.</summary>
@@ -292,31 +360,100 @@ public sealed class LedgerService(
         return Describe(entry);
     }
 
-    /// <summary>Classifies an eligible synced ledger entry in the current transaction.</summary>
-    public async Task<EntrySummary> ClassifyInTransactionAsync(
+    /// <summary>Classifies an eligible synced ledger entry in the current transaction (interface implementation).</summary>
+    public Task<EntrySummary> ClassifyInTransactionAsync(
         Guid userId,
         Guid entryId,
         Guid? purposeId,
         CancellationToken ct = default,
-        string? note = null)
+        string? note = null) =>
+        ClassifyInTransactionAsync(userId, entryId, purposeId, ct, note, skip: false, rememberPattern: null);
+
+    /// <summary>Classifies or skips an eligible synced ledger entry in the current transaction and optionally remembers a suggest-only rule.</summary>
+    public async Task<EntrySummary> ClassifyInTransactionAsync(
+        Guid userId,
+        Guid entryId,
+        Guid? purposeId,
+        CancellationToken ct,
+        string? note,
+        bool skip,
+        string? rememberPattern = null)
     {
         var entry = await store.FindEntryAsync(userId, entryId, ct)
             ?? throw new LedgerRuleException("Không tìm thấy giao dịch.");
         if (!await store.OwnsSourceWalletAsync(userId, entry.SourceWalletId, ct))
             throw new LedgerRuleException("Giao dịch thuộc ví đã lưu trữ.");
-        var purposeIsActive = purposeId is Guid id && await store.IsPurposeActiveAsync(userId, id, ct);
+        var purposeIsActive = !skip && purposeId is Guid id && await store.IsPurposeActiveAsync(userId, id, ct);
         if (note?.Length > 500)
             throw new LedgerRuleException("Ghi chú tối đa 500 ký tự.");
         if (note is not null && note.Contains('\0'))
             throw new LedgerRuleException("Ghi chú chứa ký tự không hợp lệ.");
-        if (!entry.Classify(purposeId, purposeIsActive, note))
+
+        var changed = entry.Classify(purposeId, purposeIsActive, note, skip);
+        var savedRule = false;
+        if (!skip && !string.IsNullOrWhiteSpace(rememberPattern) && purposeId is Guid targetPurpose && entry.IsExpense)
+        {
+            await UpsertRuleInTransactionAsync(userId, rememberPattern, isExpense: true, targetPurpose, ct);
+            savedRule = true;
+        }
+
+        if (!changed && !savedRule)
         {
             return Describe(entry);
         }
 
         await store.SaveChangesAsync(ct);
-        events.Publish(new FinancialStateChangedEvent(userId));
+        if (changed)
+        {
+            events.Publish(new FinancialStateChangedEvent(userId));
+        }
+
         return Describe(entry);
+    }
+
+    private async Task<ClassificationRule> UpsertRuleInTransactionAsync(
+        Guid userId,
+        string pattern,
+        bool isExpense,
+        Guid purposeWalletId,
+        CancellationToken ct)
+    {
+        if (!isExpense)
+        {
+            throw new LedgerRuleException("Quy tắc gợi ý hiện chỉ áp dụng cho khoản chi.");
+        }
+
+        var (clean, normalized) = ClassificationRule.ValidatePattern(pattern);
+        if (!await store.IsPurposeActiveAsync(userId, purposeWalletId, ct))
+        {
+            throw new LedgerRuleException("Chọn ví mục đích đang hoạt động.");
+        }
+
+        var existing = await store.FindClassificationRuleByPatternAsync(userId, normalized, isExpense: true, ct);
+        if (existing is not null)
+        {
+            existing.Pattern = clean;
+            existing.PurposeWalletId = purposeWalletId;
+            return existing;
+        }
+
+        if (await store.CountClassificationRulesAsync(userId, ct) >= ClassificationRule.MaxRulesPerUser)
+        {
+            throw new LedgerRuleException($"Tối đa {ClassificationRule.MaxRulesPerUser} quy tắc gợi ý.");
+        }
+
+        var rule = new ClassificationRule
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            Pattern = clean,
+            NormalizedPattern = normalized,
+            IsExpense = true,
+            PurposeWalletId = purposeWalletId,
+            CreatedAt = clock.GetUtcNow()
+        };
+        await store.AddClassificationRuleAsync(rule, ct);
+        return rule;
     }
 
     /// <summary>Edits, moves or removes a manual goal expense in the current transaction.</summary>

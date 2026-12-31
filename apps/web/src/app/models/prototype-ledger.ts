@@ -131,6 +131,14 @@ export const budgetPlanSchema = z.object({
     }),
   ),
 });
+export const classificationRuleSchema = z.object({
+  id,
+  pattern: z.string().trim().min(3).max(100),
+  isExpense: z.boolean(),
+  purposeId: id,
+  createdAt: timestamp,
+});
+export type ClassificationRule = z.infer<typeof classificationRuleSchema>;
 const ledgerShape = z.object({
   version: z.literal(1),
   fixtureId: id,
@@ -173,6 +181,7 @@ const ledgerShape = z.object({
   occurrences: z.array(occurrenceSchema),
   notifications: z.array(notificationSchema),
   pumiUsage: z.array(pumiUsageSchema),
+  classificationRules: z.array(classificationRuleSchema).optional(),
 });
 export type LedgerState = z.infer<typeof ledgerShape>;
 export type LedgerSource = z.infer<typeof ledgerSourceSchema>;

@@ -258,6 +258,7 @@ it(
         container.querySelector<HTMLInputElement>('#restore-wallet-name')
           ?.value,
       ).toBe(archived.name);
+      expect(recoverable?.textContent).toContain('Xóa vĩnh viễn');
     } finally {
       act(
         /** Unmounts the workspace. @returns No value. */ () => root.unmount(),
@@ -324,6 +325,91 @@ it.each([true, false])(
       expect(container.querySelector('dialog')?.textContent).not.toContain(
         'Sửa hoặc xóa',
       );
+    } finally {
+      act(
+        /** Unmounts the workspace. @returns No value. */ () => root.unmount(),
+      );
+      container.remove();
+    }
+  },
+);
+
+it(
+  'pre-fills pending expense suggestions from rules and excludes archived wallets from the tab badge',
+  /** Verifies suggest-only inline prefill, batch approval button and active-only badge count. @returns No value. */ () => {
+    const ledger = createPhase2Ledger();
+    const activeSource = ledger.sources[0]!;
+    const archivedSource = {
+      ...activeSource,
+      id: 'archived-src',
+      status: 'archived' as const,
+      active: false,
+      expiresAt: '2026-12-01T10:00:00+07:00',
+    };
+    const expensePurpose = ledger.purposes.find(
+      /** Finds an active expense purpose. @param p Purpose wallet. @returns Match flag. */ (
+        p,
+      ) => p.kind === 'expense' && p.active,
+    )!;
+    ledger.sources = [activeSource, archivedSource];
+    ledger.transactions = [
+      {
+        id: 'pending-active',
+        amount: 45_000,
+        type: 'expense',
+        sourceId: activeSource.id,
+        purposeId: '',
+        occurredAt: '2026-11-11T09:00:00+07:00',
+        note: 'MBVCB.12345.GRABFOOD',
+        sequence: 1,
+        internal: false,
+        origin: 'sync',
+        classification: 'pending',
+      },
+      {
+        id: 'pending-archived',
+        amount: 20_000,
+        type: 'expense',
+        sourceId: archivedSource.id,
+        purposeId: '',
+        occurredAt: '2026-11-11T08:00:00+07:00',
+        note: 'GRABFOOD cũ',
+        sequence: 2,
+        internal: false,
+        origin: 'sync',
+        classification: 'pending',
+      },
+    ];
+    ledger.classificationRules = [
+      {
+        id: 'rule-grabfood',
+        pattern: 'GRABFOOD',
+        isExpense: true,
+        purposeId: expensePurpose.id,
+        createdAt: '2026-11-10T00:00:00+07:00',
+      },
+    ];
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      act(
+        /** Renders pending tab with rule-matched active and archived items. @returns No value. */ () => {
+          root.render(
+            <WalletManager
+              ledger={ledger}
+              dispatch={vi.fn()}
+              section="pending"
+            />,
+          );
+        },
+      );
+      expect(container.textContent).toContain('Gợi ý theo quy tắc: GRABFOOD');
+      expect(container.textContent).toContain('Duyệt tất cả đã chọn (1)');
+      expect(container.textContent).toContain('Bỏ qua');
+      const pendingTab = container.querySelector('a[href="#/wallets/pending"]');
+      expect(pendingTab?.textContent).toContain('1');
+      expect(pendingTab?.textContent).not.toContain('2');
     } finally {
       act(
         /** Unmounts the workspace. @returns No value. */ () => root.unmount(),

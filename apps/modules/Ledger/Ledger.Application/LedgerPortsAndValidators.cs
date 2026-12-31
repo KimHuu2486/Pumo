@@ -111,6 +111,14 @@ public interface ILedgerStore
     Task<List<PurposeSummary>> ListPurposeWalletsAsync(Guid userId, CancellationToken ct);
     Task AddSourceWalletAsync(SourceWallet wallet, CancellationToken ct);
     Task AddPurposeWalletAsync(PurposeWallet wallet, CancellationToken ct);
+    Task<bool> HasAnyEntriesForPurposeAsync(Guid userId, Guid purposeId, CancellationToken ct) => Task.FromResult(false);
+    void RemovePurposeWallet(PurposeWallet wallet) { }
+    Task<List<ClassificationRuleSummary>> ListClassificationRulesAsync(Guid userId, CancellationToken ct) => Task.FromResult<List<ClassificationRuleSummary>>([]);
+    Task<ClassificationRule?> FindClassificationRuleByPatternAsync(Guid userId, string normalizedPattern, bool isExpense, CancellationToken ct) => Task.FromResult<ClassificationRule?>(null);
+    Task<ClassificationRule?> FindClassificationRuleByIdAsync(Guid userId, Guid ruleId, CancellationToken ct) => Task.FromResult<ClassificationRule?>(null);
+    Task<int> CountClassificationRulesAsync(Guid userId, CancellationToken ct) => Task.FromResult(0);
+    Task AddClassificationRuleAsync(ClassificationRule rule, CancellationToken ct) => Task.CompletedTask;
+    void RemoveClassificationRule(ClassificationRule rule) { }
 
     Task<LedgerEntry?> FindEntryAsync(Guid userId, Guid entryId, CancellationToken ct);
     Task<LedgerEntry?> FindEntryIncludingDeletedByRequestAsync(Guid userId, Guid requestId, CancellationToken ct);

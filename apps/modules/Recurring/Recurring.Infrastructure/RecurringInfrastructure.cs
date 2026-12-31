@@ -247,9 +247,16 @@ public static class RecurringModule
         services.AddScoped<IIntegrationEventHandler<SourceWalletArchivedEvent>, ClearArchivedScheduleSource>();
         services.AddScoped<IIntegrationEventHandler<LedgerEntryRemovedEvent>, UnlinkOccurrenceOnEntryRemovedHandler>();
         services.AddScoped<IIntegrationEventHandler<GoalClosedEvent>, ClearClosedGoalOnGoalClosedHandler>();
+        services.AddScoped<IPurposeWalletUsageChecker, RecurringPurposeWalletUsageChecker>();
         services.AddHostedService<RecurringWorker>();
         return services;
     }
+}
+
+internal sealed class RecurringPurposeWalletUsageChecker(RecurringDbContext db) : IPurposeWalletUsageChecker
+{
+    public Task<bool> HasReferencesAsync(Guid userId, Guid purposeId, CancellationToken ct = default) =>
+        db.Schedules.AnyAsync(s => s.UserId == userId && s.SuggestedPurposeId == purposeId, ct);
 }
 
 internal sealed class ClearArchivedScheduleSource(IRecurringStore store) : IIntegrationEventHandler<SourceWalletArchivedEvent>

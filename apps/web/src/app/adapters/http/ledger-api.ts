@@ -63,6 +63,14 @@ export interface ApiSePayStatusDto {
   webhookRegistered: boolean;
 }
 
+export interface ApiClassificationRuleDto {
+  id: string;
+  pattern: string;
+  isExpense: boolean;
+  purposeWalletId: string;
+  createdAt: string;
+}
+
 export interface ApiSpendingGroupDto {
   purposeWalletId: string | null;
   goalId: string | null;
@@ -277,6 +285,19 @@ export function fetchPurposeWallets(
   return api<ApiPurposeWalletDto[]>(`${LEDGER_BASE}/purpose-wallets`, token);
 }
 
+/** Fetches the user's suggest-only keyword classification rules.
+ * @param token Session token for the authenticated request.
+ * @returns Saved classification rules for the owner.
+ */
+export function fetchClassificationRules(
+  token: string,
+): Promise<ApiClassificationRuleDto[]> {
+  return api<ApiClassificationRuleDto[]>(
+    `${LEDGER_BASE}/classification-rules`,
+    token,
+  );
+}
+
 /** Fetches the newest slice of ledger entries for lightweight live change detection.
  * @param token Session token for the authenticated request.
  * @param limit Maximum number of newest entries to read.
@@ -455,6 +476,47 @@ export async function sendLedgerCommand(
         'PUT',
       );
       return true;
+    case 'deleteArchivedWallet':
+      await send(
+        `${LEDGER_BASE}/source-wallets/${command.walletId}`,
+        undefined,
+        'DELETE',
+      );
+      return true;
+    case 'deleteUnusedPurpose':
+      await send(
+        `${LEDGER_BASE}/purpose-wallets/${command.purposeId}`,
+        undefined,
+        'DELETE',
+      );
+      return true;
+    case 'batchClassifyTransactions':
+      await send(`${LEDGER_BASE}/transactions/classify-batch`, {
+        items: command.items.map(
+          /** Maps UI batch item to API DTO. @param item Batch classification item. @returns API payload item. */ (
+            item,
+          ) => ({
+            entryId: item.transactionId,
+            purposeWalletId: item.purposeId || null,
+            skip: Boolean(item.skip),
+          }),
+        ),
+      });
+      return true;
+    case 'upsertClassificationRule':
+      await send(`${LEDGER_BASE}/classification-rules`, {
+        pattern: command.pattern,
+        isExpense: true,
+        purposeWalletId: command.purposeId,
+      });
+      return true;
+    case 'deleteClassificationRule':
+      await send(
+        `${LEDGER_BASE}/classification-rules/${command.ruleId}`,
+        undefined,
+        'DELETE',
+      );
+      return true;
     case 'customizeWallet': {
       const group = state.sources.some(
         /** Checks whether this entry meets the condition. @param item Current item in the collection. @returns Whether the entry matches. */ (
@@ -589,7 +651,13 @@ export async function sendLedgerCommand(
       }
       await send(
         `${LEDGER_BASE}/transactions/${command.transactionId}/classification`,
-        { purposeWalletId: command.purposeId || null },
+        {
+          purposeWalletId: command.purposeId || null,
+          skip: Boolean(command.skip),
+          ...(command.rememberPattern?.trim()
+            ? { rememberPattern: command.rememberPattern.trim() }
+            : {}),
+        },
         'PUT',
       );
       return true;

@@ -299,6 +299,44 @@ namespace Pumo.Ledger.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Pumo.Ledger.ClassificationRule", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsExpense")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("NormalizedPattern")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Pattern")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<Guid>("PurposeWalletId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "PurposeWalletId");
+
+                    b.HasIndex("UserId", "NormalizedPattern", "IsExpense")
+                        .IsUnique();
+
+                    b.ToTable("classification_rules", "ledger");
+                });
+
             modelBuilder.Entity("Pumo.Ledger.LedgerEntry", b =>
                 {
                     b.HasOne("Pumo.Ledger.PurposeWallet", null)
@@ -312,6 +350,16 @@ namespace Pumo.Ledger.Migrations
                         .HasForeignKey("UserId", "SourceWalletId")
                         .HasPrincipalKey("UserId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Pumo.Ledger.ClassificationRule", b =>
+                {
+                    b.HasOne("Pumo.Ledger.PurposeWallet", null)
+                        .WithMany()
+                        .HasForeignKey("UserId", "PurposeWalletId")
+                        .HasPrincipalKey("UserId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 #pragma warning restore 612, 618

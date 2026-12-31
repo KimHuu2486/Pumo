@@ -13,7 +13,8 @@ public sealed class WalletService(
     IIntegrationEventPublisher events,
     TimeProvider clock,
     IWalletBudgetCalendar calendar,
-    INotificationPublisher? notices = null)
+    INotificationPublisher? notices = null,
+    IEnumerable<IPurposeWalletUsageChecker>? purposeUsageCheckers = null)
 {
     private static readonly SourceTypeValidator SourceTypeValidator = new();
     private static readonly WalletAppearanceInputValidator AppearanceValidator = new();
@@ -257,6 +258,54 @@ public sealed class WalletService(
             }
             events.Publish(new FinancialStateChangedEvent(owner));
             return Describe(wallet);
+        }, ct: ct);
+
+    /// <summary>Permanently marks an archived source wallet as deleted, releasing its name and provider link while preserving transaction history.</summary>
+    public Task DeleteArchivedAsync(Guid owner, Guid id, CancellationToken ct) =>
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(owner, AdvisoryLockNamespaces.Owner, token);
+            var wallet = await store.FindLifecycleWalletAsync(owner, id, token)
+                ?? throw new LedgerRuleException("Không tìm thấy ví nguồn.");
+            if (wallet.DeletedAt.HasValue) return;
+            if (!wallet.ArchivedAt.HasValue)
+            {
+                throw new LedgerRuleException("Chỉ có thể xóa vĩnh viễn ví nguồn đang nằm trong Lưu trữ.");
+            }
+
+            wallet.Delete(clock.GetUtcNow());
+            await store.SaveChangesAsync(token);
+            if (notices is not null)
+            {
+                await notices.ResolveAsync(owner, "source", id, token);
+            }
+
+            events.Publish(new FinancialStateChangedEvent(owner));
+        }, ct: ct);
+
+    /// <summary>Hard-deletes a purpose wallet only when no transactions, budgets or schedules reference it.</summary>
+    public Task DeleteUnusedPurposeAsync(Guid owner, Guid id, CancellationToken ct) =>
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(owner, AdvisoryLockNamespaces.Owner, token);
+            var wallet = await store.FindPurposeWalletAsync(owner, id, token)
+                ?? throw new LedgerRuleException("Không tìm thấy ví mục đích.");
+            if (await store.HasAnyEntriesForPurposeAsync(owner, id, token))
+            {
+                throw new LedgerRuleException("Ví mục đích đã có giao dịch lịch sử, chỉ có thể tạm ngưng.");
+            }
+
+            foreach (var checker in purposeUsageCheckers ?? [])
+            {
+                if (await checker.HasReferencesAsync(owner, id, token))
+                {
+                    throw new LedgerRuleException("Ví mục đích đang được dùng trong ngân sách hoặc lịch định kỳ, chỉ có thể tạm ngưng.");
+                }
+            }
+
+            store.RemovePurposeWallet(wallet);
+            await store.SaveChangesAsync(token);
+            events.Publish(new FinancialStateChangedEvent(owner));
         }, ct: ct);
 
     /// <summary>Unlinks a bank account after verifying its account identifier and confirmed balance.</summary>

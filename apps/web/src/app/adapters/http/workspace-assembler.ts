@@ -8,6 +8,7 @@ import {
 } from '../../models/index';
 import {
   fetchAllLedgerEntries,
+  fetchClassificationRules,
   LEDGER_RECENT_ENTRIES_CAP,
   fetchPurposeWallets,
   fetchSourceWallets,
@@ -136,6 +137,7 @@ export async function loadAssembledLedger(
     schedules,
     occurrences,
     notifications,
+    classificationRules,
   ] = await Promise.all([
     fetchSourceWallets(token),
     fetchPurposeWallets(token),
@@ -148,6 +150,9 @@ export async function loadAssembledLedger(
     fetchSchedules(token),
     fetchOccurrences(token),
     fetchNotifications(token),
+    fetchClassificationRules(token).catch(
+      /** Falls back to empty rules when an older mock omits the endpoint. @returns Empty rules list. */ () => [],
+    ),
   ]);
 
   state.hitEntryCap = recentEntries.length >= LEDGER_RECENT_ENTRIES_CAP;
@@ -514,5 +519,16 @@ export async function loadAssembledLedger(
   }
 
   state.notifications = notifications;
+  state.classificationRules = classificationRules.map(
+    /** Maps API classification rule DTO to frontend model. @param rule API rule DTO. @returns Frontend rule. */ (
+      rule,
+    ) => ({
+      id: rule.id,
+      pattern: rule.pattern,
+      isExpense: rule.isExpense,
+      purposeId: rule.purposeWalletId,
+      createdAt: rule.createdAt,
+    }),
+  );
   return state;
 }

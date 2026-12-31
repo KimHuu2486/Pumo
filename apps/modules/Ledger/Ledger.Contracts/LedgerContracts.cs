@@ -96,6 +96,34 @@ public sealed record LedgerEntryRemovedEvent(Guid UserId, Guid EntryId) : IInteg
 /// <summary>Integration event raised when an active purpose wallet is paused so open-period remaining budget is reclaimed.</summary>
 public sealed record PurposeWalletPausedEvent(Guid UserId, Guid PurposeId) : IIntegrationEvent;
 
+/// <summary>Public projection of a keyword-based expense classification rule (suggest-only).</summary>
+public sealed record ClassificationRuleSummary(
+    Guid Id,
+    string Pattern,
+    bool IsExpense,
+    Guid PurposeWalletId,
+    DateTimeOffset CreatedAt);
+
+/// <summary>One item in a batch classification request for synced pending movements.</summary>
+public sealed record BatchClassifyItem(
+    Guid EntryId,
+    Guid? PurposeWalletId,
+    bool Skip = false,
+    string? Note = null);
+
+/// <summary>Summary returned after atomically classifying or skipping a batch of pending movements.</summary>
+public sealed record BatchClassifyResult(
+    int ClassifiedCount,
+    int SkippedCount,
+    IReadOnlyList<EntrySummary> Entries);
+
+/// <summary>Port implemented by other bounded contexts to report references blocking hard deletion of an unused purpose wallet.</summary>
+public interface IPurposeWalletUsageChecker
+{
+    /// <summary>Returns whether any records in the implementing bounded context reference the given purpose wallet.</summary>
+    Task<bool> HasReferencesAsync(Guid userId, Guid purposeId, CancellationToken ct = default);
+}
+
 /// <summary>Read-only facade exposing Ledger queries to other bounded contexts.</summary>
 public interface ILedgerQueryFacade
 {

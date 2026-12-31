@@ -42,7 +42,9 @@ import {
   pairLinked,
   pairManual,
   receiveSyncBatch,
+  upsertRule,
 } from './finance-sync-classify';
+import { isUnusedPurposeWallet } from './classification-rules';
 import {
   deleteTransaction,
   deleteTransferSources,
@@ -181,6 +183,64 @@ function execute(state: LedgerState, command: FinanceCommand): void {
     }
     case 'archiveWallet':
       archiveWallet(state, command.walletId);
+      return;
+    case 'deleteArchivedWallet': {
+      const wallet = findSource(state, command.walletId);
+      if (wallet.status === 'deleted') return;
+      if (wallet.status !== 'archived')
+        fail(
+          'read-only',
+          'Chỉ có thể xóa vĩnh viễn ví nguồn đang nằm trong Lưu trữ.',
+        );
+      wallet.status = 'deleted';
+      wallet.active = false;
+      wallet.name = 'Ví đã xóa';
+      delete wallet.provider;
+      delete wallet.linkedAccountId;
+      delete wallet.linkedBalance;
+      wallet.awaitingReconciliation = false;
+      return;
+    }
+    case 'deleteUnusedPurpose': {
+      const purpose = findWallet(state, command.purposeId);
+      if ('mode' in purpose) fail('validation', 'Không tìm thấy ví mục đích.');
+      if (!isUnusedPurposeWallet(state, command.purposeId))
+        fail('read-only', 'Ví mục đích đã có lịch sử, chỉ có thể tạm ngưng.');
+      state.purposes = state.purposes.filter(
+        /** Removes the unused purpose wallet. @param item Purpose wallet. @returns Keep flag. */ (
+          item,
+        ) => item.id !== command.purposeId,
+      );
+      if (state.classificationRules) {
+        state.classificationRules = state.classificationRules.filter(
+          /** Removes rules pointing at the deleted purpose. @param rule Classification rule. @returns Keep flag. */ (
+            rule,
+          ) => rule.purposeId !== command.purposeId,
+        );
+      }
+      return;
+    }
+    case 'batchClassifyTransactions':
+      for (const item of command.items) {
+        classify(state, {
+          type: 'classifyTransaction',
+          transactionId: item.transactionId,
+          purposeId: item.purposeId,
+          skip: item.skip,
+        });
+      }
+      return;
+    case 'upsertClassificationRule':
+      upsertRule(state, command.pattern, command.purposeId);
+      return;
+    case 'deleteClassificationRule':
+      if (state.classificationRules) {
+        state.classificationRules = state.classificationRules.filter(
+          /** Removes the specified rule. @param rule Classification rule. @returns Keep flag. */ (
+            rule,
+          ) => rule.id !== command.ruleId,
+        );
+      }
       return;
     case 'restoreWallet':
       restoreWallet(state, command.walletId, command.name);

@@ -1,7 +1,11 @@
 /** Purpose: Render source, purpose, archived and pending wallet card grids with explicit props and callbacks. */
-import type { CSSProperties, JSX, RefObject } from 'react';
+import { useState, type CSSProperties, type JSX, type RefObject } from 'react';
 import { apiMode } from '../../app/data/api-client';
 import { useActiveTheme } from '../../hooks/useActiveTheme';
+import {
+  isUnusedPurposeWallet,
+  matchClassificationRule,
+} from '../../app/domain/classification-rules';
 import { formatDate, getScenarioDate } from '../../app/domain/dates';
 import { formatMoney } from '../../app/domain/money';
 import { displayColor } from '../../app/domain/palette';
@@ -45,7 +49,13 @@ export interface WalletCardGridProps {
   ) => void;
   onTriggerLifecycle: (
     walletId: string,
-    action: 'archive' | 'pause' | 'resume' | 'restore',
+    action:
+      | 'archive'
+      | 'pause'
+      | 'resume'
+      | 'restore'
+      | 'delete-archived'
+      | 'delete-purpose',
   ) => void;
   onSyncSource: (source: LedgerSource) => Promise<void>;
   onConfirmSePayBalance: (
@@ -53,6 +63,7 @@ export interface WalletCardGridProps {
     confirmedBalanceVnd: number,
   ) => Promise<void>;
   onUnlinkSource: (command: FinanceCommand) => void;
+  onQuickClassify: (command: FinanceCommand) => Promise<void>;
 }
 
 /** Labels the recording mode of a source wallet. @param source Source wallet. @returns The manual, linked or reconciliation label. */
@@ -198,8 +209,46 @@ export function WalletCardGrid({
   onSyncSource,
   onConfirmSePayBalance,
   onUnlinkSource,
+  onQuickClassify,
 }: WalletCardGridProps): JSX.Element {
   const activeTheme = useActiveTheme();
+  const [draftSelections, setDraftSelections] = useState<
+    Record<string, string>
+  >({});
+  const [showRules, setShowRules] = useState(false);
+
+  const activeExpensePurposes = ledger.purposes.filter(
+    /** Keeps active expense purpose wallets for inline classification. @param purpose Purpose wallet. @returns Match flag. */ (
+      purpose,
+    ) =>
+      purpose.status === 'active' &&
+      purpose.active &&
+      purpose.kind === 'expense',
+  );
+  const activeExpensePurposeIds = new Set(
+    activeExpensePurposes.map(
+      /** Extracts purpose ID. @param purpose Purpose wallet. @returns Purpose ID. */ (
+        purpose,
+      ) => purpose.id,
+    ),
+  );
+  const rules = ledger.classificationRules ?? [];
+
+  /** Resolves the selected or rule-suggested purpose ID for a pending expense row.
+   * @param tx Pending ledger transaction.
+   * @returns Selected purpose ID and optional matched rule.
+   */
+  function resolveDraftPurpose(tx: LedgerTransaction): {
+    purposeId: string;
+    matchedPattern: string | undefined;
+  } {
+    const matched = matchClassificationRule(rules, tx, activeExpensePurposeIds);
+    const chosen =
+      draftSelections[tx.id] !== undefined
+        ? draftSelections[tx.id]!
+        : (matched?.purposeId ?? '');
+    return { purposeId: chosen, matchedPattern: matched?.pattern };
+  }
   /** Handles source card for the current view.
    * @param source Source wallet.
    * @returns Rendered interface.
@@ -549,20 +598,20 @@ export function WalletCardGrid({
                     <Icon name={purpose.active ? 'pause' : 'play'} />
                     {purpose.active ? 'Tạm ngưng sử dụng' : 'Kích hoạt lại'}
                   </button>
-                  {!apiMode && (
+                  {isUnusedPurposeWallet(ledger, purpose.id) && (
                     <>
                       <hr className="popover-divider" />
                       <button
                         type="button"
                         className="popover-action-item popover-action-danger"
                         onClick={
-                          /** Handles activation of this control. @returns No value. */ () => {
+                          /** Opens confirmation to permanently delete an unused purpose wallet. @returns No value. */ () => {
                             closeMenu();
-                            onTriggerLifecycle(purpose.id, 'archive');
+                            onTriggerLifecycle(purpose.id, 'delete-purpose');
                           }
                         }
                       >
-                        <Icon name="archive" /> Lưu trữ / Xóa ví
+                        <Icon name="archive" /> Xóa vĩnh viễn
                       </button>
                     </>
                   )}
@@ -685,6 +734,18 @@ export function WalletCardGrid({
             >
               Khôi phục ví
             </button>
+            {'sourceType' in wallet && (
+              <button
+                type="button"
+                className="secondary compact-button popover-action-danger"
+                onClick={
+                  /** Opens permanent deletion review for this archived source wallet. @returns No value. */ () =>
+                    onTriggerLifecycle(wallet.id, 'delete-archived')
+                }
+              >
+                Xóa vĩnh viễn
+              </button>
+            )}
           </div>
         )}
       </article>
@@ -703,6 +764,9 @@ export function WalletCardGrid({
        */
       (item) => item.id === transaction.sourceId,
     );
+    const isActiveSource = source?.status === 'active';
+    const isExpense = transaction.type === 'expense';
+    const { purposeId, matchedPattern } = resolveDraftPurpose(transaction);
     return (
       <article className="ledger-row wallet-inbox-row" key={transaction.id}>
         <span
@@ -723,6 +787,11 @@ export function WalletCardGrid({
           <p className="ledger-meta">
             <span>{source?.name ?? 'Ví liên kết'}</span>
             <span>{formatDate(transaction.occurredAt.slice(0, 10))}</span>
+            {matchedPattern && isActiveSource && (
+              <span className="phase2-badge">
+                Gợi ý theo quy tắc: {matchedPattern}
+              </span>
+            )}
           </p>
           {source?.status === 'archived' && (
             <p className="ledger-meta">
@@ -739,11 +808,98 @@ export function WalletCardGrid({
           {transaction.type === 'income' ? '+' : '−'}
           {formatMoney(transaction.amount)}
         </strong>
-        <div className="phase2-actions">
+        <div
+          className="phase2-actions"
+          style={{ flexWrap: 'wrap', justifyContent: 'flex-end', gap: '6px' }}
+        >
+          {isActiveSource && isExpense && activeExpensePurposes.length > 0 && (
+            <select
+              aria-label={`Chọn ví mục đích cho ${transaction.note || 'giao dịch'}`}
+              value={purposeId}
+              disabled={pending}
+              onChange={
+                /** Updates inline purpose selection for this row. @param event Select change event. @returns No value. */ (
+                  event,
+                ) =>
+                  setDraftSelections(
+                    /** Merges row selection into state map. @param prev Previous selections. @returns Updated map. */ (
+                      prev,
+                    ) => ({
+                      ...prev,
+                      [transaction.id]: event.target.value,
+                    }),
+                  )
+              }
+            >
+              <option value="">Chọn ví mục đích…</option>
+              {activeExpensePurposes.map(
+                /** Renders an expense purpose option. @param purpose Purpose wallet. @returns Option element. */ (
+                  purpose,
+                ) => (
+                  <option key={purpose.id} value={purpose.id}>
+                    {purpose.name}
+                  </option>
+                ),
+              )}
+            </select>
+          )}
+          {isActiveSource && isExpense && purposeId && (
+            <button
+              type="button"
+              className="primary compact-button"
+              disabled={pending}
+              onClick={
+                /** Approves the selected purpose inline without opening a popup. @returns No value. */ () =>
+                  void onQuickClassify({
+                    type: 'classifyTransaction',
+                    transactionId: transaction.id,
+                    purposeId,
+                    operationId: crypto.randomUUID(),
+                  })
+              }
+            >
+              Duyệt
+            </button>
+          )}
+          {isActiveSource && !isExpense && apiMode && (
+            <button
+              type="button"
+              className="primary compact-button"
+              disabled={pending}
+              onClick={
+                /** Confirms a synced income entry inline. @returns No value. */ () =>
+                  void onQuickClassify({
+                    type: 'classifyTransaction',
+                    transactionId: transaction.id,
+                    operationId: crypto.randomUUID(),
+                  })
+              }
+            >
+              Xác nhận thu
+            </button>
+          )}
+          {isActiveSource && (
+            <button
+              type="button"
+              className="secondary compact-button"
+              disabled={pending}
+              onClick={
+                /** Skips this pending entry without assigning a purpose wallet. @returns No value. */ () =>
+                  void onQuickClassify({
+                    type: 'classifyTransaction',
+                    transactionId: transaction.id,
+                    skip: true,
+                    operationId: crypto.randomUUID(),
+                  })
+              }
+            >
+              Bỏ qua
+            </button>
+          )}
           <button
             type="button"
             className="secondary compact-button"
-            disabled={source?.status !== 'active'}
+            disabled={!isActiveSource || pending}
             onClick={
               /** Handles activation of this control. @returns No value. */ () =>
                 onOpenDialog('classify', undefined, transaction)
@@ -804,6 +960,24 @@ export function WalletCardGrid({
       </section>
     );
   }
+
+  const batchItems =
+    section === 'pending'
+      ? waiting.flatMap(
+          /** Collects active pending expense items with a chosen or rule-suggested purpose. @param tx Transaction row. @returns Batch entry list. */ (
+            tx,
+          ) => {
+            const source = ledger.sources.find(
+              /** Matches source wallet. @param item Source wallet. @returns Match flag. */ (
+                item,
+              ) => item.id === tx.sourceId,
+            );
+            if (source?.status !== 'active' || tx.type !== 'expense') return [];
+            const { purposeId } = resolveDraftPurpose(tx);
+            return purposeId ? [{ transactionId: tx.id, purposeId }] : [];
+          },
+        )
+      : [];
   return (
     <div
       className={
@@ -848,12 +1022,127 @@ export function WalletCardGrid({
         ) : (
           <div className="phase2-empty">Không có ví lưu trữ.</div>
         ))}
-      {section === 'pending' &&
-        (waiting.length ? (
-          waiting.map(pendingCard)
-        ) : (
-          <div className="phase2-empty">Không có giao dịch chờ phân loại.</div>
-        ))}
+      {section === 'pending' && (
+        <>
+          {(batchItems.length > 0 || rules.length > 0) && (
+            <div className="card filter-bar-card">
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '8px',
+                }}
+              >
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                  {batchItems.length > 0 && (
+                    <button
+                      type="button"
+                      className="primary compact-button"
+                      disabled={pending}
+                      onClick={
+                        /** Approves all pending expense rows with a chosen or rule-suggested purpose. @returns No value. */ () =>
+                          void onQuickClassify({
+                            type: 'batchClassifyTransactions',
+                            items: batchItems,
+                            operationId: crypto.randomUUID(),
+                          })
+                      }
+                    >
+                      Duyệt tất cả đã chọn ({batchItems.length})
+                    </button>
+                  )}
+                  {rules.length > 0 && (
+                    <button
+                      type="button"
+                      className="secondary compact-button"
+                      onClick={
+                        /** Toggles saved keyword rules drawer. @returns No value. */ () =>
+                          setShowRules(
+                            /** Flips visibility boolean. @param prev Previous flag. @returns Next flag. */ (
+                              prev,
+                            ) => !prev,
+                          )
+                      }
+                    >
+                      Quy tắc gợi ý ({rules.length})
+                    </button>
+                  )}
+                </div>
+                <span className="caption">
+                  Quy tắc chỉ điền sẵn gợi ý — luôn chờ bạn bấm Duyệt.
+                </span>
+              </div>
+              {showRules && rules.length > 0 && (
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    gap: '6px',
+                    marginTop: '10px',
+                  }}
+                >
+                  {rules.map(
+                    /** Renders a removable saved keyword rule chip. @param rule Classification rule. @returns Rule chip element. */ (
+                      rule,
+                    ) => {
+                      const targetPurpose = ledger.purposes.find(
+                        /** Matches rule target purpose. @param item Purpose wallet. @returns Match flag. */ (
+                          item,
+                        ) => item.id === rule.purposeId,
+                      );
+                      return (
+                        <span
+                          key={rule.id}
+                          className="phase2-badge"
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                          }}
+                        >
+                          {rule.pattern} →{' '}
+                          {targetPurpose?.name ?? 'Ví mục đích'}
+                          <button
+                            type="button"
+                            aria-label={`Xóa quy tắc ${rule.pattern}`}
+                            disabled={pending}
+                            onClick={
+                              /** Removes the saved keyword rule. @returns No value. */ () =>
+                                void onQuickClassify({
+                                  type: 'deleteClassificationRule',
+                                  ruleId: rule.id,
+                                  operationId: crypto.randomUUID(),
+                                })
+                            }
+                            style={{
+                              border: 'none',
+                              background: 'transparent',
+                              cursor: 'pointer',
+                              padding: 0,
+                              color: 'inherit',
+                            }}
+                          >
+                            ×
+                          </button>
+                        </span>
+                      );
+                    },
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+          {waiting.length ? (
+            waiting.map(pendingCard)
+          ) : (
+            <div className="phase2-empty">
+              Không có giao dịch chờ phân loại.
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 }

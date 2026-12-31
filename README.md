@@ -63,7 +63,7 @@ Xem chi tiết tại [Kiến trúc, 6 module & Concurrency](docs/guides/architec
 | **Landing**    | [`about.pumo.uk`](https://about.pumo.uk)     | Giới thiệu sản phẩm                         |
 | **Production** | [`pumo.uk`](https://pumo.uk)                 | Ứng dụng chính thức                         |
 | **Mod Portal** | [`mod.pumo.uk`](https://mod.pumo.uk)         | Cổng quản trị và kiểm duyệt                 |
-| **Pumo Lab**   | [`lab.pumo.uk`](https://lab.pumo.uk)         | Sandbox tương tác 137 API & sơ đồ kiến trúc |
+| **Pumo Lab**   | [`lab.pumo.uk`](https://lab.pumo.uk)         | Sandbox tương tác 143 API & sơ đồ kiến trúc |
 | **Staging**    | [`staging.pumo.uk`](https://staging.pumo.uk) | Môi trường kiểm thử nội bộ                  |
 | **API**        | `https://api.pumo.uk`                        | Backend API (kèm Pumi Agent nội bộ)         |
 

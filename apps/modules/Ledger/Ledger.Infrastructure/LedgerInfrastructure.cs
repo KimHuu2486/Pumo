@@ -26,6 +26,8 @@ public sealed class LedgerDbContext(
     public DbSet<PurposeWallet> PurposeWallets => Set<PurposeWallet>();
     public DbSet<LedgerEntry> Entries => Set<LedgerEntry>();
     public DbSet<BankConnection> BankConnections => Set<BankConnection>();
+    /// <summary>Gets suggest-only keyword rules used to pre-fill pending expense classifications.</summary>
+    public DbSet<ClassificationRule> ClassificationRules => Set<ClassificationRule>();
     /// <summary>Gets durable one-time SePay OAuth authorization attempts.</summary>
     public DbSet<SePayOAuthSession> OAuthSessions => Set<SePayOAuthSession>();
 
@@ -78,6 +80,15 @@ public sealed class LedgerDbContext(
         connection.ToTable("bank_connections");
         connection.HasIndex(x => new { x.UserId, x.Provider }).IsUnique();
         connection.HasIndex(x => new { x.Provider, x.WebhookSecret }).IsUnique();
+
+        var rule = modelBuilder.Entity<ClassificationRule>();
+        rule.ToTable("classification_rules");
+        rule.HasKey(x => x.Id);
+        rule.Property(x => x.Pattern).HasMaxLength(ClassificationRule.MaxPatternLength);
+        rule.Property(x => x.NormalizedPattern).HasMaxLength(ClassificationRule.MaxPatternLength);
+        rule.HasIndex(x => new { x.UserId, x.NormalizedPattern, x.IsExpense }).IsUnique();
+        rule.HasOne<PurposeWallet>().WithMany().HasForeignKey(x => new { x.UserId, x.PurposeWalletId })
+            .HasPrincipalKey(x => new { x.UserId, x.Id }).OnDelete(DeleteBehavior.Cascade);
     }
 }
 
@@ -337,6 +348,36 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock, IUni
         db.PurposeWallets.Add(wallet);
         return Task.CompletedTask;
     }
+
+    public Task<bool> HasAnyEntriesForPurposeAsync(Guid userId, Guid purposeId, CancellationToken ct) =>
+        db.Entries.IgnoreQueryFilters().AnyAsync(x => x.UserId == userId && x.PurposeWalletId == purposeId, ct);
+
+    public void RemovePurposeWallet(PurposeWallet wallet) => db.PurposeWallets.Remove(wallet);
+
+    public Task<List<ClassificationRuleSummary>> ListClassificationRulesAsync(Guid userId, CancellationToken ct) =>
+        db.ClassificationRules.AsNoTracking()
+            .Where(x => x.UserId == userId)
+            .OrderByDescending(x => x.CreatedAt)
+            .Select(x => new ClassificationRuleSummary(x.Id, x.Pattern, x.IsExpense, x.PurposeWalletId, x.CreatedAt))
+            .ToListAsync(ct);
+
+    public Task<ClassificationRule?> FindClassificationRuleByPatternAsync(Guid userId, string normalizedPattern, bool isExpense, CancellationToken ct) =>
+        db.ClassificationRules.SingleOrDefaultAsync(
+            x => x.UserId == userId && x.NormalizedPattern == normalizedPattern && x.IsExpense == isExpense, ct);
+
+    public Task<ClassificationRule?> FindClassificationRuleByIdAsync(Guid userId, Guid ruleId, CancellationToken ct) =>
+        db.ClassificationRules.SingleOrDefaultAsync(x => x.UserId == userId && x.Id == ruleId, ct);
+
+    public Task<int> CountClassificationRulesAsync(Guid userId, CancellationToken ct) =>
+        db.ClassificationRules.CountAsync(x => x.UserId == userId, ct);
+
+    public Task AddClassificationRuleAsync(ClassificationRule rule, CancellationToken ct)
+    {
+        db.ClassificationRules.Add(rule);
+        return Task.CompletedTask;
+    }
+
+    public void RemoveClassificationRule(ClassificationRule rule) => db.ClassificationRules.Remove(rule);
 
     public Task<LedgerEntry?> FindEntryAsync(Guid userId, Guid entryId, CancellationToken ct) =>
         db.Entries.SingleOrDefaultAsync(x => x.UserId == userId && x.Id == entryId, ct);

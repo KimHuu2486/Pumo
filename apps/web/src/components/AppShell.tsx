@@ -8,7 +8,7 @@ import {
 } from 'react';
 import type { JSX, ReactNode } from 'react';
 import { navigate } from '../app/hash-router';
-import { isActionablePendingTransaction } from '../app/domain/phase2-selectors';
+import { isActivePendingTransaction } from '../app/domain/phase2-selectors';
 import type { FinanceCommand } from '../app/domain/phase2-finance';
 import type { RecurringCommand } from '../app/domain/phase2-recurring';
 import type {
@@ -251,9 +251,9 @@ export function AppShell({
   const pendingClassifications =
     'goals' in state
       ? state.transactions.filter(
-          /** Keeps pending unclassified bank movements on non-deleted source wallets. @param tx Ledger transaction. @returns True when pending classification. */ (
+          /** Keeps pending unclassified bank movements on active source wallets. @param tx Ledger transaction. @returns True when pending classification. */ (
             tx,
-          ) => isActionablePendingTransaction(state, tx),
+          ) => isActivePendingTransaction(state, tx),
         ).length
       : 0;
 

@@ -454,6 +454,27 @@ export async function handleLedgerAndXePayRoutes(
       throw domainError('Không tìm thấy ví nguồn.');
     }
 
+    if (method === 'DELETE' && !action) {
+      if (wallet.deletedAt) {
+        sendNoContent(res);
+        return true;
+      }
+      if (!wallet.archivedAt) {
+        throw domainError(
+          'Chỉ có thể xóa vĩnh viễn ví nguồn đang nằm trong Lưu trữ.',
+        );
+      }
+      wallet.deletedAt = store.nowIso();
+      wallet.name = 'Ví đã xóa';
+      wallet.provider = null;
+      wallet.providerAccountId = null;
+      wallet.awaitingReconciliation = false;
+      if (wallet.balanceVnd < 0) wallet.balanceVnd = 0;
+      store.resolveNotifications(auth.userId, 'source', wallet.id);
+      sendNoContent(res);
+      return true;
+    }
+
     if (method === 'PUT' && !action) {
       if (wallet.archivedAt || wallet.deletedAt) {
         throw domainError('Không thể sửa ví đang lưu trữ hoặc đã xóa.');
@@ -721,6 +742,63 @@ export async function handleLedgerAndXePayRoutes(
   const purposeMatch = pathname.match(
     /^\/api\/v1\/ledger\/purpose-wallets\/([^/]+)(\/status)?$/,
   );
+  if (purposeMatch && method === 'DELETE' && !purposeMatch[2]) {
+    const auth = requireAuth(store, req, 'User');
+    const user = store.bucket(auth.userId);
+    const purposeId = purposeMatch[1];
+    if (!isUuid(purposeId)) {
+      throw validationError('id', 'Mã ví mục đích không hợp lệ.');
+    }
+    const idx = user.purposeWallets.findIndex(
+      /** Finds purpose wallet index by ID. @param item Purpose wallet. @returns Index match. */ (
+        item,
+      ) => item.id === purposeId,
+    );
+    if (idx < 0) {
+      throw domainError('Không tìm thấy ví mục đích.');
+    }
+    const hasEntries = user.entries.some(
+      /** Checks entry reference. @param e Entry row. @returns Match flag. */ (
+        e,
+      ) => e.purposeWalletId === purposeId,
+    );
+    const hasAlloc = user.allocations.some(
+      /** Checks allocation reference. @param a Allocation row. @returns Match flag. */ (
+        a,
+      ) => a.purposeId === purposeId,
+    );
+    const hasPlan = (user.plans ?? []).some(
+      /** Checks plan reference. @param p Plan version. @returns Match flag. */ (
+        p,
+      ) =>
+        (p.items ?? []).some(
+          /** Checks plan rule item. @param r Rule item. @returns Match flag. */ (
+            r,
+          ) => r.targetId === purposeId,
+        ),
+    );
+    const hasSchedule = user.schedules.some(
+      /** Checks schedule reference. @param s Schedule row. @returns Match flag. */ (
+        s,
+      ) => s.suggestedPurposeId === purposeId,
+    );
+    if (hasEntries || hasAlloc || hasPlan || hasSchedule) {
+      throw domainError(
+        'Ví mục đích đang được dùng trong giao dịch, ngân sách hoặc lịch định kỳ, chỉ có thể tạm ngưng.',
+      );
+    }
+    user.purposeWallets.splice(idx, 1);
+    if (Array.isArray(user.classificationRules)) {
+      user.classificationRules = user.classificationRules.filter(
+        /** Drops rules referencing deleted purpose. @param r Rule row. @returns Keep flag. */ (
+          r,
+        ) => r.purposeWalletId !== purposeId,
+      );
+    }
+    sendNoContent(res);
+    return true;
+  }
+
   if (purposeMatch && method === 'PUT') {
     const auth = requireAuth(store, req, 'User');
     const user = store.bucket(auth.userId);
@@ -938,6 +1016,103 @@ export async function handleLedgerAndXePayRoutes(
     return true;
   }
 
+  if (method === 'GET' && pathname === '/api/v1/ledger/classification-rules') {
+    const auth = requireAuth(store, req, 'User');
+    const user = store.bucket(auth.userId);
+    sendJson(res, 200, user.classificationRules ?? []);
+    return true;
+  }
+
+  if (method === 'POST' && pathname === '/api/v1/ledger/classification-rules') {
+    const auth = requireAuth(store, req, 'User');
+    const user = store.bucket(auth.userId);
+    const body = await readJsonBody(req);
+    if (!body.isExpense) {
+      throw domainError('Quy tắc gợi ý hiện chỉ áp dụng cho khoản chi.');
+    }
+    const pattern = requireTrimmedText(body.pattern, 'pattern', 100, 'Từ khóa');
+    const purposeWalletId = body.purposeWalletId;
+    if (!isUuid(purposeWalletId)) {
+      throw validationError('purposeWalletId', 'Mã ví mục đích không hợp lệ.');
+    }
+    const rules = (user.classificationRules ??= []);
+    const normalized = pattern.replace(/\s+/g, ' ').toUpperCase();
+    const existing = rules.find(
+      /** Finds existing rule by normalized pattern. @param r Rule row. @returns Match flag. */ (
+        r,
+      ) => r.pattern.replace(/\s+/g, ' ').toUpperCase() === normalized,
+    );
+    if (existing) {
+      existing.pattern = pattern;
+      existing.purposeWalletId = purposeWalletId;
+      sendJson(res, 200, existing);
+      return true;
+    }
+    const rule = {
+      id: crypto.randomUUID(),
+      pattern,
+      isExpense: true,
+      purposeWalletId,
+      createdAt: store.nowIso(),
+    };
+    rules.unshift(rule);
+    sendJson(res, 200, rule);
+    return true;
+  }
+
+  const ruleDeleteMatch = pathname.match(
+    /^\/api\/v1\/ledger\/classification-rules\/([^/]+)$/,
+  );
+  if (method === 'DELETE' && ruleDeleteMatch) {
+    const auth = requireAuth(store, req, 'User');
+    const user = store.bucket(auth.userId);
+    const ruleId = ruleDeleteMatch[1];
+    if (Array.isArray(user.classificationRules)) {
+      user.classificationRules = user.classificationRules.filter(
+        /** Removes rule matching ID. @param r Rule row. @returns Keep flag. */ (
+          r,
+        ) => r.id !== ruleId,
+      );
+    }
+    sendNoContent(res);
+    return true;
+  }
+
+  if (
+    method === 'POST' &&
+    pathname === '/api/v1/ledger/transactions/classify-batch'
+  ) {
+    const auth = requireAuth(store, req, 'User');
+    const user = store.bucket(auth.userId);
+    const body = await readJsonBody(req);
+    const items = Array.isArray(body.items) ? body.items : [];
+    const results = [];
+    let classifiedCount = 0;
+    let skippedCount = 0;
+    for (const item of items) {
+      const entry = user.entries.find(
+        /** Finds entry by ID. @param e Entry row. @returns Match flag. */ (
+          e,
+        ) => e.id === item.entryId && !e.isDeleted,
+      );
+      if (!entry) throw domainError('Không tìm thấy giao dịch.');
+      if (item.skip) {
+        entry.purposeWalletId = null;
+        entry.isClassified = true;
+        skippedCount += 1;
+      } else {
+        entry.purposeWalletId = item.purposeWalletId ?? null;
+        entry.isClassified = true;
+        classifiedCount += 1;
+      }
+      results.push(toEntrySummary(entry));
+    }
+    syncUnclassifiedNotification(store, auth.userId);
+    evaluateFinancialNotifications(store, auth.userId);
+    sendJson(res, 200, { classifiedCount, skippedCount, entries: results });
+    return true;
+  }
+
   const classifyMatch = pathname.match(
     /^\/api\/v1\/ledger\/transactions\/([^/]+)\/classification$/,
   );
@@ -959,6 +1134,7 @@ export async function handleLedgerAndXePayRoutes(
       throw domainError('Không tìm thấy giao dịch.');
     }
     const body = await readJsonBody(req);
+    const skip = Boolean(body.skip);
     const purposeWalletId = body.purposeWalletId ?? null;
     if (purposeWalletId !== null && !isUuid(purposeWalletId)) {
       throw validationError('purposeWalletId', 'Ví mục đích không hợp lệ.');
@@ -967,7 +1143,9 @@ export async function handleLedgerAndXePayRoutes(
       !entry.providerEventId ||
       entry.transferId ||
       entry.goalId ||
-      entry.isExpense !== Boolean(purposeWalletId)
+      (skip
+        ? Boolean(purposeWalletId)
+        : entry.isExpense !== Boolean(purposeWalletId))
     ) {
       throw domainError('Phân loại không hợp lệ cho giao dịch này.');
     }
@@ -990,8 +1168,36 @@ export async function handleLedgerAndXePayRoutes(
         throw domainError('Chọn ví mục đích đang hoạt động.');
       }
     }
-    entry.purposeWalletId = purposeWalletId;
+    entry.purposeWalletId = skip ? null : purposeWalletId;
     entry.isClassified = true;
+    if (
+      !skip &&
+      typeof body.rememberPattern === 'string' &&
+      body.rememberPattern.trim() &&
+      purposeWalletId &&
+      entry.isExpense
+    ) {
+      const clean = body.rememberPattern.trim().replace(/\s+/g, ' ');
+      const normalized = clean.toUpperCase();
+      const rules = (user.classificationRules ??= []);
+      const existing = rules.find(
+        /** Finds existing rule by normalized pattern. @param r Rule row. @returns Match flag. */ (
+          r,
+        ) => r.pattern.replace(/\s+/g, ' ').toUpperCase() === normalized,
+      );
+      if (existing) {
+        existing.pattern = clean;
+        existing.purposeWalletId = purposeWalletId;
+      } else {
+        rules.unshift({
+          id: crypto.randomUUID(),
+          pattern: clean,
+          isExpense: true,
+          purposeWalletId,
+          createdAt: store.nowIso(),
+        });
+      }
+    }
     syncUnclassifiedNotification(store, auth.userId);
     evaluateFinancialNotifications(store, auth.userId);
     sendJson(res, 200, toEntrySummary(entry));

@@ -111,6 +111,19 @@ export function ImpactPreview({
 
   return (
     <div className="phase2-impact-wrap phase2-impact">
+      {command.type === 'deleteArchivedWallet' && (
+        <p id={warningId} className="warning">
+          Ví nguồn sẽ bị xóa vĩnh viễn và không thể khôi phục. Lịch sử giao dịch
+          vẫn được giữ lại dưới nhãn &ldquo;Ví đã xóa&rdquo;; tên ví và liên kết
+          ngân hàng sẽ được giải phóng ngay.
+        </p>
+      )}
+      {command.type === 'deleteUnusedPurpose' && (
+        <p id={warningId} className="warning">
+          Ví mục đích chưa có giao dịch, phân bổ hay lịch định kỳ sẽ bị xóa hẳn
+          khỏi hệ thống. Thao tác này không thể hoàn tác.
+        </p>
+      )}
       {pausedPurposeName && pausedRemaining > 0 && (
         <p id={warningId} className="warning">
           Ví &ldquo;{pausedPurposeName}&rdquo; còn{' '}
