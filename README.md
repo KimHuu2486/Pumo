@@ -13,7 +13,7 @@
     <a href="https://mod.pumo.uk">Mod Portal</a> ·
     <a href="https://lab.pumo.uk">Pumo Lab</a> ·
     <a href="https://staging.pumo.uk">Staging</a> ·
-    <a href="https://github.com/KimHuu2486/Pumo/releases/tag/v1.4.0">Release v1.4.0</a> ·
+    <a href="https://github.com/KimHuu2486/Pumo/releases/tag/v1.5.0">Release v1.5.0</a> ·
     <a href="AGENTS.md">AGENTS.md</a>
   </p>
   <p>
@@ -63,7 +63,7 @@ Xem chi tiết tại [Kiến trúc & vận hành](docs/guides/architecture-guide
 | **Landing**    | [`about.pumo.uk`](https://about.pumo.uk)     | Giới thiệu sản phẩm                         |
 | **Production** | [`pumo.uk`](https://pumo.uk)                 | Ứng dụng chính thức                         |
 | **Mod Portal** | [`mod.pumo.uk`](https://mod.pumo.uk)         | Cổng quản trị và kiểm duyệt                 |
-| **Pumo Lab**   | [`lab.pumo.uk`](https://lab.pumo.uk)         | Sandbox tương tác 117 API & sơ đồ kiến trúc |
+| **Pumo Lab**   | [`lab.pumo.uk`](https://lab.pumo.uk)         | Sandbox tương tác 137 API & sơ đồ kiến trúc |
 | **Staging**    | [`staging.pumo.uk`](https://staging.pumo.uk) | Môi trường kiểm thử nội bộ                  |
 | **API**        | `https://api.pumo.uk`                        | Backend API (kèm Pumi Agent nội bộ)         |
 

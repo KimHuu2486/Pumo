@@ -16,7 +16,7 @@ Hệ thống kiểm thử tự động hiện hành chia thành 4 tầng chính 
 
 - **L1 — Backend Unit, Architecture & PostgreSQL Integration (`pnpm test:api`)**: Chạy xUnit `.NET 10` (`tests/api/Pumo.Api.Tests.csproj`) kiểm tra luật miền, ranh giới kiến trúc (`ArchitectureFitnessTests`), tính toàn vẹn mô hình EF Core – migration trên 6 schema (`EfCoreModelIntegrityTests`), hợp đồng HTTP toàn ngăn xếp qua `WebApplicationFactory<Program>` (`FullStackRtmCoverageTests`, `LinkedWalletApiTests`, `FinancialWorkflowTests`, `SePayRedirectAllowlistHostTests`) và luồng tích hợp PostgreSQL 18. Đặt biến môi trường `PUMO_TEST_POSTGRES` để chạy đầy đủ các ca `[PostgresFact]` ở máy cục bộ; trên CI không cho phép bất kỳ test nào bị skip (`notExecuted = 0`).
 - **L2 — Frontend Unit & Adapter Integration (`pnpm test`)**: Chạy Vitest kiểm tra domain, trần hạn mức, HTTP/Sandbox adapters, xử lý ảnh đại diện và logic giao diện trong `apps/web`.
-- **L3 — Browser E2E chế độ Sandbox (`pnpm test:e2e`)**: Bộ đầy đủ gồm `21` tệp / `191` lượt chạy trên 4 project khung nhìn desktop, mobile Pixel 7 và ổn định bố cục theo `playwright.config.ts`. Trên GitHub Actions (`ci.yml`), E2E Sandbox chạy **song song 2 shard** trong container MCR (`mcr.microsoft.com/playwright:v<pkg>-noble` lấy trực tiếp từ `package.json`, không cài lại Chromium): PR và `push` thông thường chạy **Fast CI** (`desktop-chromium`), còn ma trận đầy đủ desktop + mobile chạy khi `workflow_dispatch` (`full_e2e: true`) hoặc cổng phát hành Production (`deploy-prod.yml` truyền tường minh `full_e2e: true`).
+- **L3 — Browser E2E chế độ Sandbox (`pnpm test:e2e`)**: Bộ đầy đủ gồm `22` tệp trên 4 project (`desktop-chromium`, `mobile-chromium`, `stability-desktop`, `stability-mobile`) theo `playwright.config.ts`. Trên GitHub Actions (`ci.yml`), E2E Sandbox chạy **song song 2 shard** trong container MCR (`mcr.microsoft.com/playwright:v<pkg>-noble` lấy trực tiếp từ `package.json`, không cài lại Chromium): PR và `push` thông thường chạy **Fast CI** (`desktop-chromium`, `93` ca), còn ma trận đầy đủ desktop + mobile chạy khi `workflow_dispatch` (`full_e2e: true`) hoặc cổng phát hành Production (`deploy-prod.yml` truyền tường minh `full_e2e: true`).
 - **L4 — Browser E2E chế độ API (`pnpm test:e2e:api`)**: Chạy Playwright **song song 2 shard** (`tests/e2e-api/`, `10` tệp / `54` lượt chạy theo `playwright.api.config.ts`) đồng thời với Sandbox E2E qua Vite proxy tới mock HTTP server cục bộ (`scripts/mock-api/server.mjs`). Mỗi job ghi bảng thời gian & cấu hình vào `$GITHUB_STEP_SUMMARY`.
 - **Công cụ tài liệu & nộp bài (`pnpm test:python`)**: Chạy `unittest` kiểm tra bộ script xuất báo cáo, kiểm tra liên kết, AI Log và lịch sử đóng góp (`scripts/tests/`).
 
@@ -24,15 +24,14 @@ Dependencies, trình duyệt Playwright và dịch vụ cần thiết phải có
 
 ### Phạm vi chạy trên CI
 
-Số lượt Playwright tại `a231238` được đếm bằng `pnpm test:e2e --list` và `pnpm test:e2e:api --list`. Đây là số lượt được cấu hình, gồm các lần lặp theo trình duyệt. Xem kết quả thực thi trong log của từng job.
+Trên GitHub Actions (`ci.yml`), hai bộ Playwright Sandbox và API chạy **song song** (mỗi bộ chia 2 shard). Xem số ca thực thi trong `$GITHUB_STEP_SUMMARY` của từng job.
 
 ```mermaid
 flowchart LR
   W["Web changes"] --> F{"Full matrix?"}
-  F -->|No| D["Desktop functional · 91"]
-  F -->|Yes| M["Sandbox · 191 across 4 projects"]
-  D --> A["API mode · 54"]
-  M --> A
+  F -->|No| D["Sandbox · Desktop 93 (2 shards)"]
+  F -->|Yes| M["Sandbox · Full 4 projects (2 shards)"]
+  W --> A["API mode · 54 (2 shards)"]
   A --> H["Vite → local HTTP mock"]
   B["Backend changes"] --> P[".NET tests → PostgreSQL 18"]
 ```

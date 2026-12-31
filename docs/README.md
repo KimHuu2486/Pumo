@@ -12,6 +12,7 @@ Tài liệu kỹ thuật của Pumo xoay quanh 3 bài toán cốt lõi:
 
 | Bạn muốn làm gì?                                   | Đọc theo thứ tự                                                                                   |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Onboarding nhanh cho AI agent / dev mới (60 giây)  | [AGENTS.md](../AGENTS.md) (bản đồ mã nguồn, bẫy CI và định tuyến tài liệu)                        |
 | Hiểu toàn cảnh hệ thống                            | [README gốc](../README.md) → [Kiến trúc & vận hành](guides/architecture-guide.md)                 |
 | Hiểu chống trùng, khóa, worker và sync/async       | [Concurrency, Chống trùng & Đồng bộ/Bất đồng bộ](guides/concurrency-and-execution.md)             |
 | Tra ranh giới và bảng của từng module              | [Tham chiếu 6 module](guides/modules-reference.md) → [Hợp đồng API](guides/api-contract-guide.md) |
@@ -62,3 +63,5 @@ flowchart LR
 - [Traceability](traceability/README.md) · [AI Usage](ai-logs/README.md) · [Kiểm tra UI và UX](ui-audit/README.md) (22 phát hiện kèm ảnh) · [Phạm vi kiểm tra tài liệu](audit.md)
 
 Các số liệu có ngày trong báo cáo học phần và AI log phản ánh thời điểm thực hiện.
+
+> Nhóm `template0..3`, `traceability` và `ai-logs` là hồ sơ học phần lịch sử (~2,9 MB); bỏ qua khi làm tác vụ kỹ thuật thông thường trừ khi được yêu cầu trực tiếp.

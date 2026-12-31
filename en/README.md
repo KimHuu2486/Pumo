@@ -13,7 +13,7 @@
     <a href="https://mod.pumo.uk">Mod Portal</a> ·
     <a href="https://lab.pumo.uk">Pumo Lab</a> ·
     <a href="https://staging.pumo.uk">Staging</a> ·
-    <a href="https://github.com/KimHuu2486/Pumo/releases/tag/v1.4.0">Release v1.4.0</a> ·
+    <a href="https://github.com/KimHuu2486/Pumo/releases/tag/v1.5.0">Release v1.5.0</a> ·
     <a href="../AGENTS.md">AGENTS.md</a>
   </p>
   <p>
