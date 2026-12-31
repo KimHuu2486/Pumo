@@ -1,5 +1,5 @@
-/** Purpose: Render day-grouped ledger history with daily nets, sliding type filter, note search and detailed filter modal. */
-import { useCallback, useRef, useState } from 'react';
+/** Purpose: Render day-grouped ledger history with daily nets, note search and detailed filter modal. */
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, FormEvent, JSX, MouseEvent } from 'react';
 import {
   addCalendarDays,
@@ -29,7 +29,6 @@ import type {
   TransactionFilter,
 } from '../../app/models/index';
 import { Icon } from '../../components/Button';
-import { useSlidingIndicator } from '../../hooks/useSlidingIndicator';
 import { TransactionDetails } from './TransactionDetails';
 import { TransactionFilters } from './TransactionFilters';
 import { groupTransactionsByDay } from './wallet-series';
@@ -38,15 +37,20 @@ interface HistoryProps {
   state: PrototypeState;
   query: URLSearchParams;
   onDeleteTransfer?: (transferId: string) => void;
+  onDeleteTransaction?: (id: string) => void;
   onEditTransaction?: (transaction: LedgerTransaction) => void;
   onClassifyTransaction?: (transaction: LedgerTransaction) => void;
 }
 
-const TYPE_OPTIONS = [
-  { key: 'all', label: 'Tất cả' },
-  { key: 'expense', label: 'Chi' },
-  { key: 'income', label: 'Thu' },
-] as const;
+/** Fold Vietnamese spelling for note search. @param text Note or user query. @returns Case- and accent-insensitive text. */
+function foldNote(text: string): string {
+  return text
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .replaceAll('đ', 'd');
+}
 
 /** Render inclusive filtered transactions grouped by day with daily external net totals.
  * @param props Snapshot and current route query.
@@ -56,12 +60,13 @@ export function TransactionHistory({
   state,
   query,
   onDeleteTransfer,
+  onDeleteTransaction,
   onEditTransaction,
   onClassifyTransaction,
 }: HistoryProps): JSX.Element {
+  const [expanded, setExpanded] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [detailId, setDetailId] = useState('');
-  const segRef = useRef<HTMLDivElement>(null);
 
   /** Closes the detail and hands the selected transfer to the preview flow. @param transferId Transfer pair identifier. @returns Nothing. */
   function previewTransferDeletion(transferId: string): void {
@@ -145,7 +150,32 @@ export function TransactionHistory({
   }
 
   const transferDirections = getTransferDirections(state);
-  const rows = filterTransactions(state, filter);
+  const needle = foldNote(filter.search ?? '');
+  const baseFilter = { ...filter };
+  delete baseFilter.search;
+  const rows = filterTransactions(state, baseFilter).filter(
+    /** Match note. @param row Candidate entry. @returns Whether included. */ (
+      row,
+    ) => !needle || foldNote(row.note).includes(needle),
+  );
+  let income = 0,
+    expense = 0;
+  for (const row of rows) {
+    if ('internal' in row && row.internal) continue;
+    if (row.type === 'income') income += row.amount;
+    else expense += row.amount;
+  }
+  const net = income - expense;
+  const timer = useRef<number | undefined>(undefined);
+  const route = query.toString();
+  useEffect(
+    /** Cancel stale searches when leaving the current filter. @returns Cleanup. */ () => {
+      return /** Cancel pending route change. @returns Nothing. */ () =>
+        window.clearTimeout(timer.current);
+    },
+    [route],
+  );
+
   const querySearch = filter.search ?? '';
   const [search, setSearch] = useState(querySearch);
   const [prevQuerySearch, setPrevQuerySearch] = useState(querySearch);
@@ -153,10 +183,6 @@ export function TransactionHistory({
     setPrevQuerySearch(querySearch);
     setSearch(querySearch);
   }
-  const activeType =
-    filter.type === 'expense' || filter.type === 'income' ? filter.type : 'all';
-
-  useSlidingIndicator(segRef, '[aria-pressed="true"]', activeType);
 
   const detail = state.transactions.find(
     /** Find selected saved transaction. @param transaction Ledger row. @returns Whether selected. */ (
@@ -177,18 +203,22 @@ export function TransactionHistory({
 
   /** Open the detailed filter dialog. @returns Nothing. */
   function openFilters(): void {
+    if (search !== querySearch) apply({ ...filter, search }, true);
     setFiltersOpen(true);
   }
 
   /** Persist updated filter parameters in hash query string.
    * @param next Confirmed filter object.
+   * @param replace Replace the current search entry.
    * @returns Nothing.
    */
-  function apply(next: TransactionFilter): void {
+  function apply(next: TransactionFilter, replace = false): void {
+    window.clearTimeout(timer.current);
+    setSearch(next.search ?? '');
     const params = new URLSearchParams();
     for (const [key, value] of Object.entries(next))
       if (value) params.set(key, value);
-    navigate('/wallets/transactions', params);
+    navigate('/wallets/transactions', params, replace);
     setFiltersOpen(false);
   }
 
@@ -206,18 +236,14 @@ export function TransactionHistory({
    * @returns Nothing.
    */
   function changeSearch(event: React.ChangeEvent<HTMLInputElement>): void {
-    setSearch(event.target.value);
-  }
-
-  /** Switch the quick segmented filter between all, expense and income.
-   * @param nextType Target quick-filter key.
-   * @returns Nothing.
-   */
-  function selectQuickType(nextType: 'all' | 'expense' | 'income'): void {
-    apply({
-      ...filter,
-      type: nextType === 'all' ? undefined : nextType,
-    });
+    const value = event.target.value;
+    setSearch(value);
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(
+      /** Apply settled note query. @returns Nothing. */ () =>
+        apply({ ...filter, search: value }, true),
+      300,
+    );
   }
 
   /** Open transaction detail dialog for a clicked row.
@@ -230,10 +256,81 @@ export function TransactionHistory({
 
   /** Clear all active history filters. @returns Nothing. */
   function clear(): void {
+    window.clearTimeout(timer.current);
     setSearch('');
     navigate('/wallets/transactions');
   }
 
+  const chips: { key: keyof TransactionFilter; label: string }[] = [];
+  if (filter.sourceId)
+    chips.push({
+      key: 'sourceId',
+      label:
+        state.sources.find(
+          /** Match source. @param item Wallet. @returns Match. */ (item) =>
+            item.id === filter.sourceId,
+        )?.name ?? 'Ví nguồn',
+    });
+  if (filter.purposeId)
+    chips.push({
+      key: 'purposeId',
+      label:
+        filter.purposeId === 'unassigned'
+          ? 'Chưa phân loại'
+          : filter.purposeId === 'pending'
+            ? 'Chờ phân loại'
+            : (state.purposes.find(
+                /** Match purpose. @param item Wallet. @returns Match. */ (
+                  item,
+                ) => item.id === filter.purposeId,
+              )?.name ?? 'Mục đích'),
+    });
+  if (filter.goalId && 'goals' in state)
+    chips.push({
+      key: 'goalId',
+      label:
+        getVisibleGoal(state.goals, filter.goalId)?.name ?? DELETED_GOAL_LABEL,
+    });
+  if (filter.classification)
+    chips.push({
+      key: 'classification',
+      label:
+        filter.classification === 'pending' ? 'Chờ phân loại' : 'Đã xác nhận',
+    });
+  if (filter.type)
+    chips.push({
+      key: 'type',
+      label:
+        filter.type === 'income'
+          ? 'Thu'
+          : filter.type === 'expense'
+            ? 'Chi'
+            : 'Chuyển tiền',
+    });
+  if (filter.from !== state.period.start || filter.to !== latest)
+    chips.push({
+      key: 'from',
+      label:
+        filter.to === latest && filter.from === addCalendarDays(latest, -6)
+          ? '7 ngày qua'
+          : filter.to === latest && filter.from === allFrom
+            ? 'Toàn bộ'
+            : 'Tùy chỉnh',
+    });
+  const range =
+    filter.from === filter.to
+      ? formatDate(filter.from)
+      : formatDate(filter.from) + ' – ' + formatDate(filter.to);
+  const dateChip = chips.find(
+    /** Find the date shortcut. @param chip Filter. @returns Date match. */ (
+      chip,
+    ) => chip.key === 'from',
+  );
+  const periodLabel = !dateChip
+    ? 'Kỳ này'
+    : dateChip.label === 'Tùy chỉnh'
+      ? range
+      : dateChip.label;
   const dayGroups = groupTransactionsByDay(
     rows.map(
       /** Normalize phase-1 or phase-2 rows for day grouping. @param row Transaction record. @returns LedgerTransaction-compatible entry. */ (
@@ -267,99 +364,59 @@ export function TransactionHistory({
               value={search}
               onChange={changeSearch}
             />
-            <button type="submit" className="text-link">
-              Tìm
-            </button>
+            {search && (
+              <button
+                type="button"
+                className="text-link"
+                aria-label="Xóa từ khóa"
+                onClick={
+                  /** Clear note only. @returns Nothing. */ () =>
+                    apply({ ...filter, search: '' })
+                }
+              >
+                ×
+              </button>
+            )}
           </form>
 
-          <div
-            ref={segRef}
-            className="history-segmented"
-            role="group"
-            aria-label="Lọc loại giao dịch"
-          >
-            <span
-              className="history-segmented-thumb"
-              data-sliding-indicator=""
-              aria-hidden="true"
-            />
-            {TYPE_OPTIONS.map(
-              /** Render one segmented filter button. @param option Type key and Vietnamese label. @returns Toggle button. */ (
-                option,
-              ) => (
-                <button
-                  key={option.key}
-                  type="button"
-                  aria-pressed={activeType === option.key}
-                  onClick={
-                    /** Apply quick type filter. @returns Nothing. */ () =>
-                      selectQuickType(option.key)
-                  }
-                >
-                  {option.label}
-                </button>
-              ),
-            )}
-          </div>
-
-          <select
-            className="wallet-period"
-            aria-label="Khoảng thời gian"
-            value={
-              filter.to !== latest
-                ? 'custom'
-                : filter.from === state.period.start
-                  ? 'period'
-                  : filter.from === allFrom
-                    ? 'all'
-                    : filter.from === addCalendarDays(latest, -6)
-                      ? 'week'
-                      : 'custom'
-            }
-            onChange={
-              /** Apply a shortcut and retain existing filters. @param event Selected range. @returns Nothing. */ (
-                event,
-              ) => {
-                const value = event.target.value;
-                if (value === 'custom') {
-                  openFilters();
-                  return;
-                }
-                apply({
-                  ...filter,
-                  from:
-                    value === 'all'
-                      ? allFrom
-                      : value === 'week'
-                        ? addCalendarDays(latest, -6)
-                        : state.period.start,
-                  to: latest,
-                });
-              }
-            }
-          >
-            <option value="period">Kỳ này</option>
-            <option value="week">7 ngày qua</option>
-            <option value="all">Toàn bộ</option>
-            <option value="custom">Tùy chỉnh</option>
-          </select>
           <button
             type="button"
             className="secondary filter-button"
+            aria-label="Lọc"
+            title={
+              chips
+                .map(
+                  /** Describe active filters. @param chip Filter. @returns Label. */ (
+                    chip,
+                  ) => chip.label,
+                )
+                .join(', ') || 'Lọc giao dịch'
+            }
             onClick={openFilters}
           >
             Lọc
+            {chips.length > 0 && (
+              <span aria-hidden="true"> · {chips.length}</span>
+            )}
           </button>
         </div>
 
         <div className="history-meta-bar">
-          <span>
-            {formatDate(filter.from)} – {formatDate(filter.to)} ({rows.length}{' '}
-            giao dịch)
+          <span aria-live="polite" title={range}>
+            {periodLabel} · {rows.length} giao dịch
           </span>
-          {query.size > 0 && (
-            <button type="button" className="text-link" onClick={clear}>
-              Xóa bộ lọc
+          {rows.length > 1 && (
+            <button
+              type="button"
+              className="text-link history-summary-toggle"
+              aria-expanded={expanded}
+              aria-controls="history-totals"
+              onClick={
+                /** Toggle the selected period totals. @returns Nothing. */ () =>
+                  setExpanded(!expanded)
+              }
+            >
+              Tổng kết <Icon name="down" />
             </button>
           )}
         </div>
@@ -381,6 +438,30 @@ export function TransactionHistory({
           </p>
         )}
 
+        {rows.length > 1 && (
+          <dl
+            id="history-totals"
+            hidden={!expanded}
+            className="history-totals"
+            aria-label="Thu chi theo bộ lọc, không tính chuyển giữa ví"
+          >
+            <div>
+              <dt>Tổng thu</dt>
+              <dd>{formatMoney(income)}</dd>
+            </div>
+            <div>
+              <dt>Tổng chi</dt>
+              <dd>{formatMoney(expense)}</dd>
+            </div>
+            <div>
+              <dt>Chênh lệch</dt>
+              <dd>
+                {net > 0 ? '+' : ''}
+                {formatMoney(net)}
+              </dd>
+            </div>
+          </dl>
+        )}
         {dayGroups.length > 0 ? (
           <div className="history-day-groups">
             {dayGroups.map(
@@ -389,13 +470,19 @@ export function TransactionHistory({
               ) => (
                 <div className="history-day-group" key={group.date}>
                   <div className="history-day-head">
-                    <span>{formatDate(group.date)}</span>
-                    <span
-                      className={`history-day-net${group.net > 0 ? ' is-positive' : ''}`}
-                    >
-                      {group.net > 0 ? '+' : group.net < 0 ? '−' : ''}
-                      {formatMoney(Math.abs(group.net))}
-                    </span>
+                    <time dateTime={group.date} title={formatDate(group.date)}>
+                      {group.date.slice(0, 4) === latest.slice(0, 4)
+                        ? formatDate(group.date).slice(0, 5)
+                        : formatDate(group.date)}
+                    </time>
+                    {group.rows.length > 1 && (
+                      <span
+                        className={`history-day-net${group.net > 0 ? ' is-positive' : ''}`}
+                      >
+                        {group.net > 0 ? '+' : group.net < 0 ? '−' : ''}
+                        {formatMoney(Math.abs(group.net))}
+                      </span>
+                    )}
                   </div>
                   <div className="history-day-rows">
                     {group.rows.map(
@@ -450,6 +537,15 @@ export function TransactionHistory({
                           : [categoryLabel, sourceLabel]
                               .filter(Boolean)
                               .join(', ');
+                        const clock = transaction.occurredAt.slice(11, 16);
+                        const mobileLabel = transaction.internal
+                          ? direction || subText
+                          : filter.sourceId ||
+                              !sourceLabel ||
+                              transaction.goalId ||
+                              transaction.classification === 'pending'
+                            ? categoryLabel
+                            : sourceLabel;
                         const iconName = transaction.internal
                           ? 'swap'
                           : purpose
@@ -471,8 +567,15 @@ export function TransactionHistory({
                             key={transaction.id}
                             data-id={transaction.id}
                             onClick={openDetail}
-                            aria-label={`Chi tiết ${transaction.note || purpose?.name || transactionLabel}, ${formatMoney(transaction.amount)}`}
+                            title={subText}
+                            aria-label={`Chi tiết ${transaction.note || purpose?.name || transactionLabel}, ${formatMoney(transaction.amount)}, ${clock}, ${subText}`}
                           >
+                            <time
+                              className="history-clock"
+                              dateTime={transaction.occurredAt}
+                            >
+                              {clock}
+                            </time>
                             <span
                               className="history-row-icon"
                               style={{ '--c': rowColor } as CSSProperties}
@@ -481,7 +584,17 @@ export function TransactionHistory({
                             </span>
                             <span className="history-row-main">
                               <strong>{transactionLabel}</strong>
-                              <small>{subText}</small>
+                              <small>
+                                {clock} · {mobileLabel}
+                              </small>
+                            </span>
+                            <span className="history-column">
+                              {transaction.internal
+                                ? transferLegLabel(transaction.type)
+                                : categoryLabel}
+                            </span>
+                            <span className="history-column">
+                              {direction || sourceLabel}
                             </span>
                             <strong
                               className={`history-row-amount${transaction.type === 'income' && !transaction.internal ? ' income' : ''}`}
@@ -499,19 +612,27 @@ export function TransactionHistory({
             )}
           </div>
         ) : (
-          <div className="empty-state">
+          <div className="history-empty">
             <h3>Không có giao dịch phù hợp</h3>
 
-            <button type="button" className="secondary" onClick={openFilters}>
-              Đổi bộ lọc
-            </button>
+            {chips.length > 0 || querySearch ? (
+              <button type="button" className="text-link" onClick={clear}>
+                Xóa bộ lọc
+              </button>
+            ) : (
+              <button type="button" className="text-link" onClick={openFilters}>
+                Đổi bộ lọc
+              </button>
+            )}
           </div>
         )}
       </section>
       {filtersOpen && (
         <TransactionFilters
           state={state}
-          filter={filter}
+          chips={chips}
+          earliest={allFrom}
+          filter={{ ...filter, search }}
           onClose={closeFilters}
           onApply={apply}
         />
@@ -523,6 +644,14 @@ export function TransactionHistory({
           onClose={closeDetail}
           onDeleteTransfer={
             onDeleteTransfer ? previewTransferDeletion : undefined
+          }
+          onDelete={
+            onDeleteTransaction
+              ? /** Open review for this manual transaction. @returns Nothing. */ () => {
+                  setDetailId('');
+                  onDeleteTransaction(detail.id);
+                }
+              : undefined
           }
           onEdit={
             onEditTransaction

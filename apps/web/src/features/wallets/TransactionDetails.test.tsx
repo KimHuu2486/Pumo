@@ -172,7 +172,7 @@ describe(
               .click(),
         );
         expect(container.querySelector('dialog')?.textContent).not.toContain(
-          'Sửa hoặc xóa',
+          'Chỉnh sửa',
         );
         expect(container.querySelector('dialog')?.textContent).not.toContain(
           'Giao dịch chuyển nội bộ này chỉ được phép xem.',
@@ -287,7 +287,7 @@ describe(
           'Giao dịch chuyển nội bộ này chỉ được phép xem. Để điều chỉnh, ghi nhận khoản chuyển ngược chiều.',
         );
         expect(container.querySelector('dialog')?.textContent).not.toContain(
-          'Sửa hoặc xóa',
+          'Chỉnh sửa',
         );
       },
     );
@@ -476,7 +476,7 @@ describe(
         expect(container.textContent).not.toContain('Ví đã xóa');
 
         // BUG-12 (#118), TC-062/TC-082: closed-goal expenses remain read-only.
-        // Closed-goal expense in API mode -> hides "Sửa hoặc xóa"
+        // Closed-goal expense in API mode -> hides "Chỉnh sửa"
         act(
           /** Renders closed-goal expense in API mode. @returns No value. */ () => {
             root.render(
@@ -488,9 +488,9 @@ describe(
             );
           },
         );
-        expect(container.textContent).not.toContain('Sửa hoặc xóa');
+        expect(container.textContent).not.toContain('Chỉnh sửa');
 
-        // Internal transfer -> shows "Giao dịch nội bộ" and hides "Sửa hoặc xóa"
+        // Internal transfer -> shows "Giao dịch nội bộ" and hides "Chỉnh sửa"
         act(
           /** Renders internal transfer in API mode. @returns No value. */ () => {
             root.render(
@@ -503,7 +503,7 @@ describe(
           },
         );
         expect(container.textContent).toContain('Giao dịch nội bộ');
-        expect(container.textContent).not.toContain('Sửa hoặc xóa');
+        expect(container.textContent).not.toContain('Chỉnh sửa');
 
         // 2. Sandbox mode checks (apiMode = false)
         act(
@@ -528,7 +528,7 @@ describe(
             );
           },
         );
-        expect(container.textContent).not.toContain('Sửa hoặc xóa');
+        expect(container.textContent).not.toContain('Chỉnh sửa');
 
         act(
           /** Renders internal transfer in Sandbox mode. @returns No value. */ () => {
@@ -541,7 +541,7 @@ describe(
             );
           },
         );
-        expect(container.textContent).not.toContain('Sửa hoặc xóa');
+        expect(container.textContent).not.toContain('Chỉnh sửa');
       },
     );
   },

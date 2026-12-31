@@ -22,6 +22,7 @@ export function ClassificationForm({
   transaction,
   initialMode,
   onCreateManualSource,
+  pending = false,
   onSave,
   onClose,
 }: WorkflowProps & {
@@ -287,10 +288,9 @@ export function ClassificationForm({
               ? 'Chọn biến động ngân hàng đối ứng…'
               : 'Không có biến động ngân hàng ngược chiều cùng số tiền';
 
-  const modeHelperText =
-    mode === 'manual' || mode === 'existing-manual' || mode === 'linked'
-      ? 'Chuyển nội bộ không tính vào thu chi.'
-      : '';
+  const pairing =
+    mode === 'manual' || mode === 'existing-manual' || mode === 'linked';
+  const modeHelperText = pairing ? 'Chuyển nội bộ không tính vào thu chi.' : '';
 
   const otherLinkedNames = linkedSources
     .filter(
@@ -322,7 +322,7 @@ export function ClassificationForm({
     .join('/');
 
   return (
-    <form className="phase2-form" onSubmit={submit}>
+    <form inert={pending} className="phase2-form" onSubmit={submit}>
       <div className="classify-tx-card">
         <div className="classify-tx-top">
           <div className="classify-tx-meta">
@@ -542,8 +542,8 @@ export function ClassificationForm({
         <button type="button" className="secondary" onClick={onClose}>
           Để sau
         </button>
-        <button type="submit" className="primary">
-          Xem trước phân loại
+        <button type="submit" className="primary" disabled={pending}>
+          {pending ? 'Đang lưu…' : pairing ? 'Tiếp tục' : 'Lưu phân loại'}
         </button>
       </div>
     </form>

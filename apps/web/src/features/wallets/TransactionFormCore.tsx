@@ -1,6 +1,12 @@
 /** Purpose: Share transaction draft state, validation, fields, previews and option renderers across wallet forms. */
 import { useRef, useState } from 'react';
-import type { ChangeEvent, FocusEvent, FormEvent, JSX } from 'react';
+import type {
+  CSSProperties,
+  ChangeEvent,
+  FocusEvent,
+  FormEvent,
+  JSX,
+} from 'react';
 import { apiMode, businessTime } from '../../app/data/api-client';
 import { formatDate, getScenarioDate } from '../../app/domain/dates';
 import {
@@ -124,7 +130,11 @@ export function PurposeOptions({
         /** Render one purpose option. @param purpose Purpose wallet. @returns Option element. */ (
           purpose,
         ) => (
-          <option key={purpose.id} value={`purpose:${purpose.id}`}>
+          <option
+            key={purpose.id}
+            value={`purpose:${purpose.id}`}
+            style={{ '--target-color': purpose.color } as CSSProperties}
+          >
             {purpose.name}
           </option>
         ),
@@ -554,18 +564,6 @@ export function TransactionFormCore({
         ? 'Xác nhận giao dịch'
         : 'Lưu giao dịch';
 
-  const goalOptions = activeGoals.map(
-    /** Render one active goal option. @param goal Savings goal. @returns Option element. */ (
-      goal,
-    ) => (
-      <option key={goal.id} value={`goal:${goal.id}`}>
-        {isDialog
-          ? `${goal.name} (đang dành ${formatMoney(goal.held)})`
-          : `Mục tiêu: ${goal.name} (${formatMoney(goal.held)})`}
-      </option>
-    ),
-  );
-
   const pairDateWithNote =
     isDialog && (activeKind === 'transfer' || showTarget);
 
@@ -762,20 +760,18 @@ export function TransactionFormCore({
             <select
               id={fieldId('target')}
               name="target"
+              className={isDialog ? 'transaction-target' : undefined}
               value={draft.target}
               onChange={change}
               onBlur={activeKind === 'expense' ? blur : undefined}
               {...(activeKind === 'expense' ? fieldAria('target') : {})}
             >
               <option value="">{targetEmpty}</option>
-              <PurposeOptions purposes={targetPurposes} />
-              {activeKind === 'expense' &&
-                activeGoals.length > 0 &&
-                (isDialog ? (
-                  <optgroup label="Quỹ mục tiêu">{goalOptions}</optgroup>
-                ) : (
-                  goalOptions
-                ))}
+              <TargetOptions
+                purposes={targetPurposes}
+                goals={activeKind === 'expense' ? activeGoals : []}
+                isDialog={isDialog}
+              />
             </select>
           </Field>
         ) : null}
@@ -889,5 +885,74 @@ export function TransactionFormCore({
         onCancel={onCancel}
       />
     </form>
+  );
+}
+
+/** Render compatible targets with a separate goal group in dialogs. @param props Eligible purposes and goals for the current action. @returns Native select options. */
+export function TargetOptions({
+  purposes: targetPurposes,
+  incomePurposes = [],
+  goals: activeGoals,
+  showGoalBalance = true,
+  isDialog = true,
+}: {
+  purposes: readonly PrototypeState['purposes'][number][];
+  goals: readonly LedgerState['goals'][number][];
+  showGoalBalance?: boolean;
+  incomePurposes?: readonly PrototypeState['purposes'][number][];
+  isDialog?: boolean;
+}): JSX.Element {
+  const groupedTargets =
+    isDialog && (activeGoals.length > 0 || incomePurposes.length > 0);
+  const richTargets =
+    showGoalBalance &&
+    groupedTargets &&
+    typeof CSS !== 'undefined' &&
+    CSS.supports?.('appearance', 'base-select');
+  const goalOptions = activeGoals.map(
+    /** Render one active goal option. @param goal Savings goal. @returns Option element. */ (
+      goal,
+    ) => (
+      <option
+        key={goal.id}
+        value={`goal:${goal.id}`}
+        data-balance={richTargets ? formatMoney(goal.held) : undefined}
+        aria-label={
+          richTargets
+            ? `${goal.name}, đang dành ${formatMoney(goal.held)}`
+            : undefined
+        }
+        style={{ '--target-color': goal.color } as CSSProperties}
+      >
+        {!showGoalBalance || richTargets
+          ? goal.name
+          : isDialog
+            ? `${goal.name} (đang dành ${formatMoney(goal.held)})`
+            : `Mục tiêu: ${goal.name} (${formatMoney(goal.held)})`}
+      </option>
+    ),
+  );
+
+  return (
+    <>
+      {groupedTargets && targetPurposes.length ? (
+        <optgroup label="Mục đích chi">
+          <PurposeOptions purposes={targetPurposes} />
+        </optgroup>
+      ) : (
+        <PurposeOptions purposes={targetPurposes} />
+      )}
+      {incomePurposes.length > 0 && (
+        <optgroup label="Mục đích thu">
+          <PurposeOptions purposes={incomePurposes} />
+        </optgroup>
+      )}
+      {activeGoals.length > 0 &&
+        (isDialog ? (
+          <optgroup label="Quỹ mục tiêu">{goalOptions}</optgroup>
+        ) : (
+          goalOptions
+        ))}
+    </>
   );
 }

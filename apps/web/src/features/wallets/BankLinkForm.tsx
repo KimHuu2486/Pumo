@@ -491,7 +491,7 @@ export function LinkForm({
             rotating
           }
         >
-          Xem trước liên kết
+          Tiếp tục
         </button>
       </div>
     </form>

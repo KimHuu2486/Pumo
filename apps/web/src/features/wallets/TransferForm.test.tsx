@@ -53,3 +53,49 @@ it(
     }
   },
 );
+
+it(
+  'keeps the money parse error when the sending wallet has a negative balance',
+  /** Enters invalid text while source balance is negative and checks parse error is not overwritten. @returns No value. */ () => {
+    const ledger = createPhase2Ledger();
+    ledger.sources[0] = {
+      ...ledger.sources[0]!,
+      mode: 'manual',
+      openingBalance: -100_000,
+    };
+    ledger.transactions = [];
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+
+    try {
+      act(
+        /** Mount transfer form with negative source balance. @returns No value. */ () => {
+          root.render(
+            <TransferForm ledger={ledger} onSave={vi.fn()} onClose={vi.fn()} />,
+          );
+        },
+      );
+      const amountInput = container.querySelector<HTMLInputElement>(
+        'input[name="amount"]',
+      )!;
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )?.set;
+      act(
+        /** Enter invalid non-numeric amount. @returns No value. */ () => {
+          setter?.call(amountInput, 'abc');
+          amountInput.dispatchEvent(new Event('input', { bubbles: true }));
+        },
+      );
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+        'Nhập số tiền nguyên hợp lệ',
+      );
+      expect(container.textContent).not.toContain('Ví chuyển không đủ tiền.');
+    } finally {
+      act(/** Unmount the form. @returns No value. */ () => root.unmount());
+      container.remove();
+    }
+  },
+);

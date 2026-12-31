@@ -36,7 +36,9 @@ it.each([
           root.render(<TransactionHistory state={state} query={query} />);
         },
       );
-      expect(container.querySelector('.empty-state')).not.toBeNull();
+      expect(container.querySelector('.history-empty')?.textContent).toContain(
+        'Không có giao dịch phù hợp',
+      );
       const notice = container.querySelector('.empty-notice[role="status"]');
       if (visible) {
         expect(notice?.textContent).toBe(
@@ -126,7 +128,10 @@ it.each([
         container.querySelectorAll<HTMLButtonElement>('.transaction-row');
       expect(rows).toHaveLength(1);
       expect(rows[0]?.dataset.id).toBe(visibleLeg.id);
-      expect(rows[0]?.querySelector('small')?.textContent).toBe(subtitle);
+      expect(rows[0]?.title).toBe(subtitle);
+      expect(rows[0]?.querySelector('.history-clock')?.textContent).toBe(
+        '10:00',
+      );
     } finally {
       act(
         /** Unmount the history list. @returns No value. */ () =>
@@ -263,8 +268,8 @@ it(
         container.querySelector('.empty-notice[role="status"]')?.textContent,
       ).toContain('05/11/2026');
       expect(
-        container.querySelector<HTMLSelectElement>('.wallet-period')?.value,
-      ).toBe('all');
+        container.querySelector('.history-meta-bar')?.textContent,
+      ).toContain('Toàn bộ');
     } finally {
       act(
         /** Unmount the history list. @returns No value. */ () =>

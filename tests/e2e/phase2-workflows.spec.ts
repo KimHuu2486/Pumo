@@ -8,7 +8,7 @@ import type {
 import {
   cardByHeading,
   chooseCardAction,
-  confirmPreview,
+  failNextSave,
   login,
   pinDemoClock,
   readOwnerLedger,
@@ -18,19 +18,32 @@ import {
 async function transactions({ page }: { page: Page }): Promise<void> {
   await pinDemoClock(page);
   await login(page, '/wallets/transactions');
-  await page.getByRole('button', { name: '+ Ghi thu', exact: true }).click();
+  await page.getByRole('button', { name: /Ghi giao dịch/ }).click();
+  await page.getByRole('tab', { name: 'Thu', exact: true }).click();
   await page.getByLabel('Số tiền', { exact: true }).fill('300000');
+  await page.evaluate(failNextSave);
   await page
-    .getByRole('button', { name: 'Lưu giao dịch', exact: true })
+    .getByRole('button', { name: 'Lưu khoản thu', exact: true })
     .click();
-  await confirmPreview(page);
+  await expect(page.getByRole('dialog').getByRole('alert')).toBeVisible();
+  await expect(page.getByLabel('Số tiền', { exact: true })).toHaveValue(
+    /300[., ]?000/,
+  );
+  await page
+    .getByRole('button', { name: 'Lưu khoản thu', exact: true })
+    .click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   expect((await readOwnerLedger(page)).manualUsage['2026-11-11']).toBe(1);
+  await page.goto('./#/wallets/sources');
   await page
     .getByRole('button', { name: 'Chuyển giữa ví', exact: true })
     .click();
   await page.getByLabel('Số tiền chuyển', { exact: true }).fill('100000');
-  await page.getByRole('button', { name: /Xem trước/ }).click();
-  await confirmPreview(page);
+  await expect(page.locator('.transfer-result dd')).toHaveCount(2);
+  await page
+    .getByRole('button', { name: 'Lưu khoản chuyển', exact: true })
+    .click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   const saved = await readOwnerLedger(page);
   expect(saved.manualUsage['2026-11-11']).toBe(2);
   expect(saved.transactions).toHaveLength(27);
@@ -64,6 +77,7 @@ async function deleteManualTransfer({ page }: { page: Page }): Promise<void> {
   await pinDemoClock(page);
   await login(page, '/wallets/transactions');
   const before = await readOwnerLedger(page);
+  await page.goto('./#/wallets/sources');
   await page
     .getByRole('button', { name: 'Chuyển giữa ví', exact: true })
     .click();
@@ -71,9 +85,13 @@ async function deleteManualTransfer({ page }: { page: Page }): Promise<void> {
   const to = await page.getByLabel('Ví nhận', { exact: true }).inputValue();
   await page.getByLabel('Số tiền chuyển', { exact: true }).fill('100000');
   await page.getByLabel('Ghi chú', { exact: true }).fill('Chuyển thử để xóa');
-  await page.getByRole('button', { name: 'Xem trước chuyển tiền' }).click();
-  await confirmPreview(page);
+  await expect(page.locator('.transfer-result dd')).toHaveCount(2);
+  await page
+    .getByRole('button', { name: 'Lưu khoản chuyển', exact: true })
+    .click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 
+  await page.goto('./#/wallets/transactions');
   const rows = page.getByRole('button', {
     name: /^Chi tiết Chuyển thử để xóa/,
   });

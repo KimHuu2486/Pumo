@@ -2,13 +2,13 @@
 import { useState } from 'react';
 import type { ChangeEvent, FormEvent, JSX } from 'react';
 import { apiMode } from '../../app/data/api-client';
-import { getScenarioDate } from '../../app/domain/dates';
-import { parseMoney } from '../../app/domain/money';
+import { formatDate, getScenarioDate } from '../../app/domain/dates';
+import { formatAmountNumber, parseMoney } from '../../app/domain/money';
 import type { FinanceCommand } from '../../app/domain/phase2-finance';
 import type { LedgerTransaction } from '../../app/models/index';
 import { Field } from '../../components/FormField';
 import {
-  PurposeOptions,
+  TargetOptions,
   SourceOptions,
   TransactionFormFooter,
 } from './TransactionFormCore';
@@ -19,13 +19,14 @@ import type { WorkflowProps } from './wallet-types';
 export function EditTransactionForm({
   ledger,
   transaction,
+  pending = false,
   onSave,
   onClose,
 }: WorkflowProps & { transaction: LedgerTransaction }): JSX.Element {
   const [draft, setDraft] = useState({
     kind: transaction.type,
     sourceId: transaction.sourceId,
-    amount: String(transaction.amount),
+    amount: formatAmountNumber(transaction.amount),
     target: transaction.goalId
       ? `goal:${transaction.goalId}`
       : transaction.purposeId
@@ -49,16 +50,21 @@ export function EditTransactionForm({
     setError('');
   }
 
-  /** Validate and preview the updateTransaction command. @param event Form submit event. @returns Promise settling on completion. */
+  /** Validate and save the edited transaction. @param event Form submit event. @returns Promise settling on completion. */
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     try {
+      const timeMatch = /^(\d{1,2}):([0-5]\d)$/.exec(draft.time.trim());
+      const hour = timeMatch ? Number(timeMatch[1]) : -1;
+      if (!timeMatch || hour < 0 || hour > 23)
+        throw new Error('Nhập giờ theo định dạng 24 giờ, ví dụ 15:30.');
+      const normalizedTime = `${String(hour).padStart(2, '0')}:${timeMatch[2]}`;
       const command: Extract<FinanceCommand, { type: 'updateTransaction' }> = {
         type: 'updateTransaction',
         transactionId: transaction.id,
         amount: parseMoney(draft.amount),
         date: draft.date,
-        time: draft.time,
+        time: normalizedTime,
         note: draft.note,
         operationId: crypto.randomUUID(),
       };
@@ -86,7 +92,7 @@ export function EditTransactionForm({
   );
 
   return (
-    <form className="phase2-form" onSubmit={submit} noValidate>
+    <form inert={pending} className="phase2-form" onSubmit={submit} noValidate>
       {transaction.internal && (
         <p className="caption">
           Khoản chuyển nội bộ: số tiền, ngày giờ và ghi chú được cập nhật đồng
@@ -101,6 +107,18 @@ export function EditTransactionForm({
               name="amount"
               inputMode="numeric"
               value={draft.amount}
+              onBlur={
+                /** Group only valid whole amounts. @returns Nothing. */ () => {
+                  try {
+                    setDraft({
+                      ...draft,
+                      amount: formatAmountNumber(parseMoney(draft.amount)),
+                    });
+                  } catch {
+                    /* Keep invalid input for validation. */
+                  }
+                }
+              }
               onChange={change}
             />
             <span>₫</span>
@@ -144,52 +162,56 @@ export function EditTransactionForm({
           >
             <select
               id="edit-target"
+              className="transaction-target"
               name="target"
               value={draft.target}
               disabled={apiMode && Boolean(transaction.goalId)}
               onChange={change}
             >
               <option value="">Không chọn mục đích</option>
-              {(!apiMode || !transaction.goalId) && (
-                <PurposeOptions purposes={matchingPurposes} />
-              )}
-              {draft.kind === 'expense' &&
-                (!apiMode || Boolean(transaction.goalId)) &&
-                ledger.goals
-                  .filter(
-                    /** Keep active or currently assigned goals. @param goal Savings goal. @returns Eligibility flag. */ (
-                      goal,
-                    ) =>
-                      goal.status === 'active' ||
-                      goal.id === transaction.goalId,
-                  )
-                  .map(
-                    /** Render one goal option. @param goal Savings goal. @returns Option element. */ (
-                      goal,
-                    ) => (
-                      <option key={goal.id} value={`goal:${goal.id}`}>
-                        Mục tiêu: {goal.name}
-                      </option>
-                    ),
-                  )}
+              <TargetOptions
+                purposes={
+                  !apiMode || !transaction.goalId ? matchingPurposes : []
+                }
+                goals={
+                  draft.kind === 'expense' &&
+                  (!apiMode || Boolean(transaction.goalId))
+                    ? ledger.goals.filter(
+                        /** Keep active or currently assigned goals. @param goal Savings goal. @returns Eligibility flag. */ (
+                          goal,
+                        ) =>
+                          goal.status === 'active' ||
+                          goal.id === transaction.goalId,
+                      )
+                    : []
+                }
+              />
             </select>
           </Field>
         )}
         <Field label="Ngày giao dịch" id="edit-date">
-          <input
-            id="edit-date"
-            name="date"
-            type="date"
-            max={getScenarioDate()}
-            value={draft.date}
-            onChange={change}
-          />
+          <span className="history-date">
+            <input
+              id="edit-date"
+              name="date"
+              type="date"
+              max={getScenarioDate()}
+              value={draft.date}
+              onChange={change}
+            />
+            <span aria-hidden="true">
+              {formatDate(draft.date) || 'dd/mm/yyyy'}
+            </span>
+          </span>
         </Field>
         <Field label="Giờ giao dịch" id="edit-time">
           <input
             id="edit-time"
             name="time"
-            type="time"
+            type="text"
+            inputMode="numeric"
+            placeholder="HH:mm"
+            maxLength={5}
             value={draft.time}
             onChange={change}
           />
@@ -206,7 +228,8 @@ export function EditTransactionForm({
       </Field>
       <TransactionFormFooter
         error={error}
-        submitLabel="Kiểm tra giao dịch"
+        pending={pending}
+        submitLabel="Lưu thay đổi"
         onCancel={onClose}
       />
     </form>

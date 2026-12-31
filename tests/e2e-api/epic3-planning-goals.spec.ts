@@ -428,8 +428,7 @@ test(
       .click();
     await page.getByLabel('Phân loại là').selectOption('goal');
     await page.getByLabel('Mục tiêu', { exact: true }).selectOption(goal.id);
-    await page.getByRole('button', { name: 'Xem trước phân loại' }).click();
-    await page.getByRole('button', { name: 'Xác nhận thay đổi' }).click();
+    await page.getByRole('button', { name: 'Lưu phân loại' }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     expect(await ledgerApi(page, 'ledger/source-wallets')).toEqual(before);
     expect(await ledgerApi<LedgerTestGoal[]>(page, 'planning/goals')).toEqual([

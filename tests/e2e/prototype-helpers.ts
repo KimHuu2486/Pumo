@@ -176,7 +176,10 @@ export async function chooseCardAction(
 /** Confirm the displayed financial preview modal. @param page Browser page. @returns Completion after persistence. */
 export async function confirmPreview(page: Page): Promise<void> {
   await page
-    .getByRole('button', { name: 'Xác nhận thay đổi', exact: true })
+    .getByRole('dialog')
+    .getByRole('button', {
+      name: /^(Ghép giao dịch|Liên kết ví|Đồng bộ giao dịch|Tạm ngưng|Kích hoạt lại|Lưu trữ ví|Xóa vĩnh viễn|Khôi phục ví|Xóa giao dịch)$/,
+    })
     .click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 }
@@ -248,4 +251,22 @@ export async function openBankLink(page: Page): Promise<void> {
   await expect(menu.or(link)).toBeVisible();
   if (await menu.isVisible()) await menu.click();
   await link.click();
+}
+
+/** Reject one finance write to exercise the unchanged confirmation draft. @returns Nothing. */
+export function failNextSave(): void {
+  const original = Storage.prototype.setItem;
+  let rejected = false;
+  Storage.prototype.setItem = reject;
+  /** Reject one ledger write, then allow the retry. @param this Browser storage receiver. @param key Storage key. @param value Serialized value. @returns Nothing. */
+  function reject(this: Storage, key: string, value: string): void {
+    if (key === 'pumo.prototype.state.v2' && !rejected) {
+      rejected = true;
+      throw new DOMException(
+        'Simulated storage write failure',
+        'QuotaExceededError',
+      );
+    }
+    original.call(this, key, value);
+  }
 }

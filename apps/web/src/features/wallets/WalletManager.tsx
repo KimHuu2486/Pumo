@@ -48,6 +48,8 @@ import { reconcileSePayBalance } from './sepay-reconciliation';
 import {
   MAX_WALLET_VND,
   dialogTitle,
+  directSaveNotice,
+  reviewAction,
   reviewTitle,
   failureMessage,
   transactionIdFromQuery,
@@ -319,16 +321,32 @@ export function WalletManager({
     setNotice('');
   }
 
-  /** Handles preview for the current view.
+  /** Saves routine submissions and stages operations requiring review.
    * @param command Requested operation.
    * @returns Promise that settles when the operation finishes.
    */
-  async function preview(command: FinanceCommand): Promise<void> {
+  async function submitCommand(command: FinanceCommand): Promise<void> {
+    if (pending) return;
+    setError('');
+    const notice = directSaveNotice(command);
+    if (notice) {
+      setPending(true);
+      try {
+        await dispatch(command);
+        setDialog(null);
+        setReview(null);
+        setDismissed(routeKey);
+        setNotice(notice);
+      } finally {
+        setPending(false);
+      }
+      return;
+    }
+
     if (!apiMode) {
       applyFinance(ledger, command);
     }
     setReview(command);
-    setError('');
   }
 
   /** Opens a destructive review for both legs of the selected transfer. @param transferId Transfer pair identifier. @returns Nothing. */
@@ -365,9 +383,11 @@ export function WalletManager({
         setResumeClassifyTx(null);
         setReview(null);
         setNotice(
-          command.type === 'customizeWallet'
-            ? 'Đã lưu giao diện ví.'
-            : 'Đã lưu thông tin ví.',
+          command.type === 'transferSources'
+            ? 'Đã lưu khoản chuyển giữa hai ví.'
+            : command.type === 'customizeWallet'
+              ? 'Đã lưu giao diện ví.'
+              : 'Đã lưu thông tin ví.',
         );
       }
     } finally {
@@ -717,37 +737,15 @@ export function WalletManager({
         inlineActionsFrom={1360}
         mobileAction={createWallet}
         actions={
-          walletTab ? (
-            mobile ? null : (
-              sandboxQuotaBadge
-            )
-          ) : section === 'transactions' ? (
-            <>
-              {sandboxQuotaBadge}
-              <button
-                type="button"
-                className="secondary"
-                onClick={
-                  /** Handles activation of this control. @returns No value. */ () =>
-                    openDialog('income')
-                }
-              >
-                + Ghi thu
-              </button>
-              <button
-                type="button"
-                className="secondary"
-                onClick={
-                  /** Handles activation of this control. @returns No value. */ () =>
-                    openDialog('transfer')
-                }
-              >
-                Chuyển giữa ví
-              </button>
-            </>
-          ) : (
-            sandboxQuotaBadge
-          )
+          walletTab
+            ? mobile
+              ? null
+              : sandboxQuotaBadge
+            : section === 'transactions'
+              ? getManualUsage(ledger, getScenarioDate()) >= 180
+                ? sandboxQuotaBadge
+                : null
+              : sandboxQuotaBadge
         }
       />
 
@@ -848,6 +846,19 @@ export function WalletManager({
           state={ledger}
           query={query ?? new URLSearchParams()}
           onDeleteTransfer={previewTransferDeletion}
+          onDeleteTransaction={
+            /** Review deletion directly from history. @param transactionId Selected manual entry. @returns Nothing. */ (
+              transactionId,
+            ) => {
+              setError('');
+              setNotice('');
+              setReview({
+                type: 'deleteTransaction',
+                transactionId,
+                operationId: crypto.randomUUID(),
+              });
+            }
+          }
           onEditTransaction={
             /** Open transaction editor directly from History without switching tabs. @param tx Transaction to edit. @returns No value. */ (
               tx,
@@ -954,7 +965,7 @@ export function WalletManager({
           onClose={close}
           wide={apiMode && !review && currentDialog?.kind === 'link'}
         >
-          <div hidden={Boolean(review)}>
+          <div hidden={Boolean(review)} inert={pending}>
             {currentDialog?.kind === 'source' && (
               <WalletForm
                 ledger={ledger}
@@ -985,7 +996,7 @@ export function WalletManager({
               <LinkForm
                 ledger={ledger}
                 wallet={currentDialog.wallet}
-                onSave={preview}
+                onSave={submitCommand}
                 onClose={close}
               />
             )}
@@ -1000,7 +1011,7 @@ export function WalletManager({
                       : 'recordExpense',
                   ...(goalId ? { goalId } : {}),
                 }}
-                onSave={preview}
+                onSave={submitCommand}
                 onClose={close}
               />
             )}
@@ -1008,7 +1019,8 @@ export function WalletManager({
               <TransferForm
                 destinationId={currentDialog.wallet?.id}
                 ledger={ledger}
-                onSave={preview}
+                pending={pending}
+                onSave={saveWallet}
                 onClose={close}
               />
             )}
@@ -1018,9 +1030,10 @@ export function WalletManager({
               (mutable ? (
                 <>
                   <EditTransactionForm
+                    pending={pending}
                     ledger={ledger}
                     transaction={selectedTransaction}
-                    onSave={preview}
+                    onSave={submitCommand}
                     onClose={close}
                   />
                   <div className="dialog-danger-zone">
@@ -1069,6 +1082,7 @@ export function WalletManager({
               ))}
             {currentDialog?.kind === 'classify' && selectedTransaction && (
               <ClassificationForm
+                pending={pending}
                 ledger={ledger}
                 transaction={selectedTransaction}
                 initialMode={currentDialog.initialClassifyMode}
@@ -1076,7 +1090,7 @@ export function WalletManager({
                   /** Opens manual source wallet creation and returns to this classification dialog. @returns No value. */ () =>
                     createManualSourceForClassification(selectedTransaction)
                 }
-                onSave={preview}
+                onSave={submitCommand}
                 onClose={close}
               />
             )}
@@ -1161,12 +1175,15 @@ export function WalletManager({
                   onClick={currentDialog ? back : close}
                   disabled={pending}
                 >
-                  {currentDialog ? 'Quay lại chỉnh sửa' : 'Hủy'}
+                  {currentDialog && review.type !== 'deleteTransaction'
+                    ? 'Quay lại chỉnh sửa'
+                    : 'Hủy'}
                 </button>
                 <button
                   type="button"
                   className={
-                    review.type === 'deleteTransferSources'
+                    review.type === 'deleteTransferSources' ||
+                    review.type === 'deleteTransaction'
                       ? 'secondary danger-outline'
                       : 'primary'
                   }
@@ -1179,13 +1196,7 @@ export function WalletManager({
                   }
                   disabled={pending || (!apiMode && !candidate)}
                 >
-                  {pending
-                    ? 'Đang lưu…'
-                    : review.type === 'unlinkSource'
-                      ? 'Ngắt liên kết và tự ghi giao dịch từ bây giờ'
-                      : review.type === 'deleteTransferSources'
-                        ? 'Xóa cả hai giao dịch'
-                        : 'Xác nhận thay đổi'}
+                  {pending ? 'Đang lưu…' : reviewAction(review)}
                 </button>
               </div>
             </>

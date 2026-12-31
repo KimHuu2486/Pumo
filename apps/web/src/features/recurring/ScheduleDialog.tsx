@@ -6,7 +6,7 @@ import { useState, type JSX, type FormEvent } from 'react';
 import type { LedgerState, Schedule } from '../../app/models/index';
 import { Modal } from '../../components/Modal';
 import { Field } from '../../components/FormField';
-import { SourceOptions } from '../wallets/TransactionFormCore';
+import { SourceOptions, TargetOptions } from '../wallets/TransactionFormCore';
 interface Props {
   ledger: LedgerState;
   schedule?: Schedule;
@@ -180,6 +180,7 @@ export function ScheduleDialog({
           <Field label="Mục đích hoặc mục tiêu" id="schedule-target">
             <select
               id="schedule-target"
+              className="transaction-target"
               required={!apiMode && draft.kind === 'expense'}
               value={
                 draft.targetId ? `${draft.targetType}:${draft.targetId}` : ''
@@ -208,31 +209,18 @@ export function ScheduleDialog({
                   ngưng)
                 </option>
               )}
-              {activeCompatiblePurposes.map(
-                /** Render purpose. @param item Purpose. @returns Option. */ (
-                  item,
-                ) => (
-                  <option key={item.id} value={`purpose:${item.id}`}>
-                    {item.name}
-                  </option>
-                ),
-              )}
-              {draft.kind === 'expense' &&
-                ledger.goals
-                  .filter(
-                    /** Select active goals. @param item Goal. @returns Match flag. */ (
-                      item,
-                    ) => item.status === 'active',
-                  )
-                  .map(
-                    /** Render goal. @param item Goal. @returns Option. */ (
-                      item,
-                    ) => (
-                      <option key={item.id} value={`goal:${item.id}`}>
-                        Mục tiêu: {item.name}
-                      </option>
-                    ),
-                  )}
+              <TargetOptions
+                purposes={activeCompatiblePurposes}
+                goals={
+                  draft.kind === 'expense'
+                    ? ledger.goals.filter(
+                        /** Select active goals. @param item Goal. @returns Match flag. */ (
+                          item,
+                        ) => item.status === 'active',
+                      )
+                    : []
+                }
+              />
             </select>
           </Field>
           <div className="schedule-recurrence-row">
