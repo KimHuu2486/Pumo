@@ -1,6 +1,6 @@
 /** Purpose: Verify the floating Pumi chat panel opens in place, shares conversation state with /pumi, survives desktop navigation, prefills without sending and restores focus on Escape. */
 import { expect, test, type Locator } from '@playwright/test';
-import { login } from './prototype-helpers';
+import { login, pinDemoClock } from './prototype-helpers';
 
 test.describe(
   'Floating Pumi chat panel',
@@ -118,6 +118,7 @@ test.describe(
       /** Verifies the redesigned Overview Pumi card displays the active budget insight, links to /budgets, and opens receipt scan without sending a user message. @param fixtures Playwright page fixture. @returns Nothing. */ async ({
         page,
       }) => {
+        await pinDemoClock(page);
         await login(page, '/overview');
         const card = page.locator('.overview-pumi-card');
         await expect(
