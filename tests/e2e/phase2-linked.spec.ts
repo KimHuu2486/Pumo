@@ -30,11 +30,33 @@ async function sync(page: Page, name: string): Promise<void> {
 }
 
 /** Pair matching external rows and verify reports exclude both sides while snapshot cash remains unchanged. @param context Browser fixture. @returns Observed linked and manual money effects. */
-async function linkedPairs({ page }: { page: Page }): Promise<void> {
+async function linkedPairs({
+  page,
+  isMobile,
+}: {
+  page: Page;
+  isMobile: boolean;
+}): Promise<void> {
+  /** Check the pending marker on the mobile overflow menu. @returns Whether the marker is painted. */
+  const hasDot = () =>
+    page.locator('.wallet-workspace .tabs-more > span').evaluate(
+      /** Check the marker style. @param icon Overflow icon. @returns Visibility. */ (
+        icon,
+      ) => {
+        const dot = getComputedStyle(icon, '::after');
+        return (
+          dot.content !== 'none' &&
+          dot.display !== 'none' &&
+          dot.opacity !== '0' &&
+          parseFloat(dot.width) > 0
+        );
+      },
+    );
   await login(page, '/wallets/sources');
   await link(page, 'bank-a');
   await link(page, 'bank-b');
   await sync(page, 'Ngân hàng A');
+  if (isMobile) await expect.poll(hasDot).toBe(true);
   const debit = await readOwnerLedger(page);
   expect(
     debit.sources.find(
@@ -102,6 +124,7 @@ async function linkedPairs({ page }: { page: Page }): Promise<void> {
     ),
   ).toHaveLength(0);
   await page.goto('./?demoTools=1#/wallets/sources');
+  if (isMobile) await expect.poll(hasDot).toBe(false);
   await page
     .getByLabel('Kịch bản đồng bộ mô phỏng cục bộ')
     .selectOption('small-expense');
