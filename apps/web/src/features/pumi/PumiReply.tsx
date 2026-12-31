@@ -1,22 +1,30 @@
 /** Purpose: Lay out Pumi replies as readable text without interpreting HTML or links. */
 import type { JSX, ReactNode } from 'react';
 
-/** Emphasize VND amounts while keeping the original text and signs intact.
+/** Emphasize VND amounts and keep each parenthesized date range together.
  * @param line Plain assistant text.
- * @returns Text with inline currency spans.
+ * @returns Plain text with inline figures.
  */
-function highlightMoney(line: string): ReactNode {
-  return line.split(/([+−-]?\d{1,19}(?:\.\d{3}){0,6}[ \u00a0]?₫)/u).map(
-    /** Odd entries are captured amounts. @param part Text or amount. @param index Token position. @returns Inline content. */
-    (part, index) =>
-      index % 2 ? (
-        <strong className="pumi-reply-amount" key={index}>
-          {part}
-        </strong>
-      ) : (
-        part
-      ),
-  );
+function formatLine(line: string): ReactNode {
+  return line
+    .split(
+      /([+−-]?\d{1,19}(?:\.\d{3}){0,6}[ \u00a0]?₫|\(\d{2}\/\d{2}\/\d{4}–\d{2}\/\d{2}\/\d{4}\))/u,
+    )
+    .map(
+      /** Odd entries are captured amounts or ranges. @param part Text or figure. @param index Token position. @returns Inline content. */
+      (part, index) =>
+        index % 2 === 0 ? (
+          part
+        ) : part.startsWith('(') ? (
+          <span className="pumi-reply-range" key={index}>
+            {part}
+          </span>
+        ) : (
+          <strong className="pumi-reply-amount" key={index}>
+            {part}
+          </strong>
+        ),
+    );
 }
 
 /** Render consecutive bullet lines as a list and separate paragraphs at blank lines.
@@ -38,15 +46,13 @@ export function PumiReply({ text }: { text: string }): JSX.Element {
       const items: JSX.Element[] = [];
       while (i < lines.length && bullet.test(lines[i]!.trim())) {
         items.push(
-          <li key={i}>
-            {highlightMoney(lines[i]!.trim().replace(bullet, ''))}
-          </li>,
+          <li key={i}>{formatLine(lines[i]!.trim().replace(bullet, ''))}</li>,
         );
         i++;
       }
       blocks.push(<ul key={i - 1}>{items}</ul>);
     } else {
-      blocks.push(<p key={i}>{highlightMoney(line)}</p>);
+      blocks.push(<p key={i}>{formatLine(line)}</p>);
       i++;
     }
   }

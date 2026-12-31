@@ -579,24 +579,7 @@ export function comparePumi(
     purposeId,
     sourceId,
   );
-  const contributions = facts.contributions
-    .slice(0, 3)
-    .map(
-      /** Explain one original group delta. @param group Group contribution. @returns Readable difference. */ (
-        group,
-      ) =>
-        `${group.name}: ${group.deltaVnd > 0 ? '+' : ''}${money(group.deltaVnd)}`,
-    )
-    .join('; ');
-  const scopeDesc =
-    purposeId && sourceId
-      ? 'ví nguồn và mục đích đã chọn'
-      : sourceId
-        ? 'ví nguồn đã chọn'
-        : purposeId
-          ? 'mục đích đã chọn'
-          : 'toàn bộ ví';
-  return `• Kỳ đầu ${money(facts.firstExpenseVnd)}\n• Kỳ sau ${money(facts.secondExpenseVnd)}\n\nChênh lệch ${money(facts.differenceVnd)}.${facts.baseIsZero ? ' Kỳ gốc bằng 0, không tính tỷ lệ.' : ` Biến động ${(facts.changePercent ?? 0).toFixed(1)}%.`} ${contributions ? `Đóng góp theo nhóm: ${contributions}.` : 'Chưa có khoản chi trong hai khoảng, chưa đủ dữ liệu nhận định xu hướng.'} Cùng phạm vi ${scopeDesc}; đã loại chuyển nội bộ.`;
+  return formatCompareFromPayload(facts);
 }
 
 /** Formats YYYY-MM-DD into Vietnamese dd/MM/yyyy date notation.
@@ -703,12 +686,17 @@ export function formatCompareFromPayload(compare: ApiPumiCompareDto): string {
   const firstRange = `${formatIsoDateVi(compare.firstFrom)}–${formatIsoDateVi(compare.firstTo)}`;
   const secondRange = `${formatIsoDateVi(compare.secondFrom)}–${formatIsoDateVi(compare.secondTo)}`;
   const diffSign = compare.differenceVnd > 0 ? '+' : '';
+  const percent =
+    compare.baseIsZero || compare.changePercent === null
+      ? ''
+      : ` (${compare.changePercent.toFixed(1).replace('.', ',')}%)`;
   const parts = [
-    `Phạm vi: ${compare.scopeLabel}, đã loại chuyển nội bộ.\n• Kỳ đầu (${firstRange}) chi ${money(compare.firstExpenseVnd)}\n• Kỳ sau (${secondRange}) chi ${money(compare.secondExpenseVnd)}\n\nChênh lệch ${diffSign}${money(compare.differenceVnd)}.`,
-    compare.baseIsZero
-      ? 'Kỳ gốc bằng 0 nên chỉ nêu chênh lệch bằng tiền, không tính tỷ lệ phần trăm.'
-      : `Biến động ${compare.changePercent !== null ? compare.changePercent.toFixed(1) : '0.0'}%.`,
+    `Chênh lệch ${diffSign}${money(compare.differenceVnd)}${percent}`,
+    `• Kỳ đầu ${money(compare.firstExpenseVnd)} (${firstRange})`,
+    `• Kỳ sau ${money(compare.secondExpenseVnd)} (${secondRange})`,
   ];
+  if (compare.baseIsZero)
+    parts.push('Kỳ gốc bằng 0, không tính tỷ lệ phần trăm.');
   if (compare.contributions.length > 0) {
     const top = compare.contributions
       .slice(0, 3)
@@ -718,8 +706,12 @@ export function formatCompareFromPayload(compare: ApiPumiCompareDto): string {
         ) => `${c.name}: ${c.deltaVnd > 0 ? '+' : ''}${money(c.deltaVnd)}`,
       )
       .join('\n• ');
-    parts.push(`Các khoản đóng góp chính\n• ${top}`);
+    parts.push(`Đóng góp theo nhóm\n• ${top}`);
   }
+  if (!compare.firstExpenseVnd && !compare.secondExpenseVnd) {
+    parts.push('Không có khoản chi trong hai kỳ.');
+  }
+  parts.push(`Phạm vi: ${compare.scopeLabel}, đã loại chuyển nội bộ.`);
   if (compare.unclassifiedExpenseVnd > 0 || compare.goalExpenseVnd > 0) {
     parts.push(
       `Lưu ý gồm chi chưa phân loại (${money(compare.unclassifiedExpenseVnd)}) và chi bằng tiền mục tiêu (${money(compare.goalExpenseVnd)}).`,

@@ -10,7 +10,6 @@ import { PumiReply } from './PumiReply';
 import { PumiVisual } from './PumiVisual';
 import {
   buildLocalCompareFacts,
-  comparePumi,
   formatCompareFromPayload,
   type PumiResult,
 } from '../../app/domain/phase2-pumi';
@@ -147,13 +146,7 @@ export function PumiComparison({
       );
       onChange({
         executedKey: currentKey,
-        comparison: comparePumi(
-          ledger,
-          first,
-          second,
-          comparisonPurpose || undefined,
-          comparisonSource || undefined,
-        ),
+        comparison: formatCompareFromPayload(facts),
         compareFacts: facts,
         scopeLabel: facts.scopeLabel,
         error: '',

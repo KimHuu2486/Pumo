@@ -228,7 +228,8 @@ function comparisonContributions(): void {
     { from: '2026-11-06', to: '2026-11-11' },
   );
   expect(answer).toContain('Ăn uống');
-  expect(answer).toContain('Đóng góp');
+  expect(answer).toContain('Đóng góp theo nhóm\n• ');
+  expect(answer).toContain('\n• Kỳ sau');
   expect(ledger.transactions).toHaveLength(24);
 }
 it(

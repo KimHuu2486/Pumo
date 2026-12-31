@@ -58,12 +58,15 @@ describe(
             result: {
               kind: 'answer',
               message:
-                'Hôm nay\n- Chi 30.000 ₫\n• Thu +100.000 ₫\n\n<img src=x>',
+                'Tuần qua (01/11/2026–07/11/2026)\n- Chi 30.000 ₫\n• Thu +100.000 ₫\n\n<img src=x>',
             },
           }),
         );
         expect(html).toContain(
           '<ul><li>Chi <strong class="pumi-reply-amount">30.000 ₫</strong></li><li>Thu <strong class="pumi-reply-amount">+100.000 ₫</strong></li></ul>',
+        );
+        expect(html).toContain(
+          '<span class="pumi-reply-range">(01/11/2026–07/11/2026)</span>',
         );
         expect(html).toContain('<p>&lt;img src=x&gt;</p>');
       },
