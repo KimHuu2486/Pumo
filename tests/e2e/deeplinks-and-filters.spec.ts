@@ -184,15 +184,15 @@ async function reportBreakdownDrilldownAndLegacyFilter({
   await page.getByRole('button', { name: 'Áp dụng', exact: true }).click();
   await expect(page.locator('.transaction-row').first()).toBeVisible();
 
-  // 4. Drill down into Unclassified slice -> classification=pending&type=expense, no purposeId=
+  // 4. Drill down into Unclassified slice -> purposeId=unassigned&type=expense, no classification=
   await page.goto('./#/reports');
   await page
     .locator('.composition-legend button')
     .filter({ hasText: 'Chưa phân loại' })
     .click();
-  await expect(page).toHaveURL(/classification=pending/);
+  await expect(page).toHaveURL(/purposeId=unassigned/);
   await expect(page).toHaveURL(/type=expense/);
-  expect(page.url()).not.toContain('purposeId=');
+  expect(page.url()).not.toContain('classification=');
 
   // 5. Open legacy bookmarked URL ?purposeId=pending -> #filter-purpose shows "Tất cả mục đích" (empty value) and Apply clears hidden filter
   await page.goto('./#/wallets/transactions?purposeId=pending');
