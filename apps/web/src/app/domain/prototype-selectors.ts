@@ -22,10 +22,13 @@ export function getDefaultReportRange(
   state: PrototypeState,
 ): Pick<TransactionFilter, 'from' | 'to'> {
   const scenarioDate = getScenarioDate();
-  return {
-    from: state.period.start,
-    to: scenarioDate < state.period.end ? scenarioDate : state.period.end,
-  };
+  const to =
+    scenarioDate < state.period.start
+      ? state.period.start
+      : scenarioDate < state.period.end
+        ? scenarioDate
+        : state.period.end;
+  return { from: state.period.start, to };
 }
 /** Derive source balance. @param state Snapshot. @param id Source ID. @returns Balance. */
 export function getSourceBalance(state: PrototypeState, id: string): number {

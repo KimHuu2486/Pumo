@@ -41,8 +41,9 @@ describe(
   'sandbox Vietnam UTC+7 clock synchronization',
   /** Verifies live UTC+7 clock behavior across sandbox modules. @returns No value. */ () => {
     afterEach(
-      /** Restores real timers after each test case. @returns No value. */ () => {
+      /** Restores real timers and env stubs after each test case. @returns No value. */ () => {
         vi.useRealTimers();
+        vi.unstubAllEnvs();
       },
     );
 
@@ -527,6 +528,66 @@ describe(
               walletId: 'source-ewallet',
             }),
         ).toThrow(/Ví không còn trong hạn khôi phục/);
+      },
+    );
+
+    it(
+      'clamps getDefaultReportRange when the device clock lags behind the active period start',
+      /** Prevents month-rollover crashes when scenarioDate < period.start. @returns No value. */ () => {
+        setClock('2026-12-31T16:59:55Z'); // 2026-12-31 23:59:55 +07:00
+        const ledger = createPhase2Ledger();
+        ledger.period = {
+          id: '2027-01',
+          start: '2027-01-01',
+          end: '2027-01-31',
+          processed: false,
+        };
+
+        const range = getDefaultReportRange(ledger);
+        expect(range).toEqual({ from: '2027-01-01', to: '2027-01-01' });
+        expect(
+          /** Computes a report safely for the clamped single-day range. @returns Report object. */ () =>
+            getLedgerReport(ledger, range),
+        ).not.toThrow();
+      },
+    );
+
+    it(
+      'pins empty ledger initialization to the Lab fixture day on Telegram sign-in',
+      /** Confirms new Sandbox accounts in Lab mode do not crash Overview with from > to. @returns Completion. */ async () => {
+        vi.stubEnv('VITE_LAB_MODE', 'true');
+        setClock('2026-12-31T06:00:00Z');
+        const store = new Map<string, string>();
+        const memoryStorage = {
+          /** Reads a key from in-memory storage. @param key Storage key. @returns Stored value or null. */ getItem:
+            (key: string): string | null => store.get(key) ?? null,
+          /** Writes a key to in-memory storage. @param key Storage key. @param value Serialized payload. @returns No value. */ setItem:
+            (key: string, value: string): void => {
+              store.set(key, value);
+            },
+          /** Deletes a key from in-memory storage. @param key Storage key. @returns No value. */ removeItem:
+            (key: string): void => {
+              store.delete(key);
+            },
+        };
+        const repository = new LocalPhase2Repository(memoryStorage, Date.now);
+        await repository.load();
+        const { state, result } = await repository.account({
+          type: 'account.telegram',
+          outcome: 'confirm',
+          firstName: 'Lab',
+          lastName: 'User',
+        });
+
+        const ledger = state.ledgers[result.account!.id]!;
+        expect(ledger.period.start).toBe('2026-11-01');
+        expect(ledger.period.end).toBe('2026-11-30');
+        const range = getDefaultReportRange(ledger);
+        expect(range).toEqual({ from: '2026-11-01', to: '2026-11-11' });
+        expect(
+          /** Computes a report safely for the Lab default range. @returns Report object. */ () =>
+            getLedgerReport(ledger, range),
+        ).not.toThrow();
       },
     );
   },
