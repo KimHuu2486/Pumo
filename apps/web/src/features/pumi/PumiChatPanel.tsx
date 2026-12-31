@@ -1,5 +1,11 @@
 /** Purpose: Render the floating desktop Pumi chat panel (non-modal) and full-screen mobile Pumi modal sharing PumiConversation. */
-import { useEffect, useRef, type CSSProperties, type JSX } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type CSSProperties,
+  type JSX,
+} from 'react';
 import { apiMode } from '../../app/data/api-client';
 import { getScenarioDate } from '../../app/domain/dates';
 import type { FinanceCommand } from '../../app/domain/phase2-finance';
@@ -71,8 +77,8 @@ export function PumiChatPanel({
       ).length;
   const limit = remoteUsage?.limit ?? 15;
 
-  useEffect(
-    /** Open the native full-screen dialog on mobile and handle native Escape cancel cleanly. @returns Event listener cleanup. */ () => {
+  useLayoutEffect(
+    /** Show the panel before the camera effect so the camera stays on top. @returns Event listener cleanup. */ () => {
       if (!isMobile) return;
       const dialog = mobileDialogRef.current;
       if (!dialog) return;
@@ -98,7 +104,8 @@ export function PumiChatPanel({
       const frame = requestAnimationFrame(
         /** Apply initial focus inside the mounted panel container. @returns Nothing. */ () => {
           const root = isMobile ? mobileDialogRef.current : desktopRef.current;
-          if (!root) return;
+          if (!root || document.querySelector('dialog.camera-overlay[open]'))
+            return;
           if (focusTarget === 'send') {
             const sendBtn = root.querySelector<HTMLButtonElement>(
               'button[type="submit"], .pumi-composer-actions .button-primary',

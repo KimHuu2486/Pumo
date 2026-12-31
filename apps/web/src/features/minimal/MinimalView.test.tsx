@@ -202,6 +202,25 @@ describe(
     );
 
     it(
+      'opens the receipt camera directly from minimal mode',
+      /** Exercise the scan shortcut. @returns No value. */ () => {
+        const view = renderMinimal(createPhase2Ledger());
+        try {
+          act(
+            /** Press scan. @returns No value. */ () => {
+              view.container
+                .querySelector<HTMLButtonElement>('.minimal-action-secondary')
+                ?.click();
+            },
+          );
+          expect(view.openPumi).toHaveBeenCalledWith(undefined, 'capture');
+        } finally {
+          view.unmount();
+        }
+      },
+    );
+
+    it(
       'shows pending classification alert row and triggers queue callback',
       /** Verifies pending alert visibility and click action. @returns Nothing. */ () => {
         const ledger = createPhase2Ledger();

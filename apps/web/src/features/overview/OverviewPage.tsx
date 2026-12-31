@@ -1109,13 +1109,13 @@ export function OverviewPage({
                     type="button"
                     className="subtle-link overview-pumi-scan"
                     onClick={
-                      /** Open floating Pumi panel in receipt mode over Overview, or fall back to /pumi route. @returns Nothing. */ () => {
+                      /** Open floating Pumi panel in camera mode over Overview, or fall back to /pumi route. @returns Nothing. */ () => {
                         if (pumiPanel) {
-                          pumiPanel.open(undefined, 'receipt');
+                          pumiPanel.open(undefined, 'capture');
                         } else {
                           navigate(
                             '/pumi',
-                            new URLSearchParams({ action: 'receipt' }),
+                            new URLSearchParams({ action: 'capture' }),
                           );
                         }
                       }

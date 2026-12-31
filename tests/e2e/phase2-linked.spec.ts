@@ -48,6 +48,8 @@ async function linkedPairs({
           dot.content !== 'none' &&
           dot.display !== 'none' &&
           dot.opacity !== '0' &&
+          dot.backgroundColor !== 'rgba(0, 0, 0, 0)' &&
+          parseFloat(dot.height) > 0 &&
           parseFloat(dot.width) > 0
         );
       },
