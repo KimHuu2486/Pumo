@@ -189,7 +189,7 @@ Open [the local app](http://127.0.0.1:5173/Pumo/). The default sandbox stores da
 
 ## 8. Further reading
 
-[Developer handbook](../docs/guides/README.md) · [Requirements matrix (Vietnamese)](../docs/traceability/requirements-traceability-matrix.md) · [Contributing](../CONTRIBUTING.md) · [Course references](https://github.com/KimHuu2486/Pumo/tree/archive/course-references/references)
+[Developer handbook](../docs/guides/README.md) · [Knowledge map (VI)](../docs/README.md) · [Concurrency & execution (VI)](../docs/guides/concurrency-and-execution.md) · [Requirements matrix (VI)](../docs/traceability/requirements-traceability-matrix.md) · [Contributing](../CONTRIBUTING.md) · [Course references](https://github.com/KimHuu2486/Pumo/tree/archive/course-references/references)
 
 <details>
 <summary>Configuration</summary>

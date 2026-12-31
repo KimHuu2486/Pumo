@@ -3,7 +3,14 @@ import { useRef, useState } from 'react';
 import { ArchitectureMap } from './ArchitectureMap';
 import type { Endpoint } from './api-catalog';
 import architecture from '../../../../docs/assets/pumo-architecture.png';
+import moduleContracts from '../../../../docs/assets/pumo-module-contracts.png';
+import atomicCommit from '../../../../docs/assets/pumo-atomic-commit.png';
+import eventCascade from '../../../../docs/assets/pumo-event-cascade.png';
 import model from '../../../../docs/assets/pumo-data-model.png';
+import ownerRace from '../../../../docs/assets/pumo-owner-race.png';
+import lockScopes from '../../../../docs/assets/pumo-lock-scopes.png';
+import workerClaims from '../../../../docs/assets/pumo-worker-claims.png';
+import syncAsync from '../../../../docs/assets/pumo-sync-async.png';
 import webhook from '../../../../docs/assets/pumo-sepay-webhook.png';
 import workflow from '../../../../docs/assets/pumo-ai-workflow.png';
 import loop from '../../../../docs/assets/pumo-agentic-loop.png';
@@ -25,10 +32,30 @@ const chapters = [
     figures: [[model, 'Mô hình dữ liệu và quan hệ giữa các ví']],
   },
   {
+    id: 'cross-module',
+    title: 'Giao tiếp xuyên module & Commit nguyên tử',
+    text: 'Sáu module dùng chung một kết nối và một DbTransaction trong ScopedDatabaseSession. Các module chỉ gọi nhau qua interface *.Contracts và phát sự kiện pre-commit qua InProcessIntegrationEventBus — cấm truy vấn chéo schema (kiểm chứng bởi ArchitectureFitnessTests).',
+    figures: [
+      [moduleContracts, 'Phụ thuộc giữa 6 module qua *.Contracts'],
+      [atomicCommit, '6 DbContext hội tụ vào 1 transaction nguyên tử'],
+      [eventCascade, 'Lan truyền sự kiện pre-commit và coalescing'],
+    ],
+  },
+  {
     id: 'locks',
     title: '9 Advisory Locks & Idempotency',
-    text: 'Hai lệnh cùng sửa số dư của một người dùng phải lần lượt đi qua khóa Owner (#0) trong giao dịch PostgreSQL. Nếu mất phản hồi sau khi ghi, client gửi lại cùng requestId. Cặp người dùng và mã yêu cầu giúp nhận ra lần ghi trước. Khóa #91 và #97 có hiệu lực theo phiên cho worker và migration.',
-    figures: [],
+    text: 'Idempotency (RequestId + composite unique index) chặn gửi lại cùng một lệnh. Khóa Owner (#0) tuần tự hóa hai lệnh khác nhau cùng tranh một bất biến số dư. Khóa #91 và #97 dùng kết nối trực tiếp PumoDirect theo phiên, còn EmailDeliveryWorker dùng FOR UPDATE SKIP LOCKED để nhiều replica cùng rút hàng đợi.',
+    figures: [
+      [ownerRace, 'Idempotency vs Owner Lock khi tranh chấp số dư'],
+      [lockScopes, 'Hai vòng đời khóa và thứ tự chống deadlock'],
+      [workerClaims, 'Leader Election vs Concurrent Outbox Claiming'],
+    ],
+  },
+  {
+    id: 'execution',
+    title: 'Đồng bộ, Bất đồng bộ & Worker',
+    text: 'Vạch POSTGRESQL COMMIT tách rõ phần ghi sổ nguyên tử khỏi gửi mail bền vững (EmailDeliveryWorker), thông báo bot best-effort (BotDelivery 8 giây), 5 worker quét định kỳ (#91) và vòng lặp xác nhận người dùng của Pumi.',
+    figures: [[syncAsync, 'Ranh giới COMMIT và ba mức cam kết phân phối']],
   },
   {
     id: 'sepay',
@@ -39,12 +66,17 @@ const chapters = [
   {
     id: 'pumi',
     title: 'Vòng lặp Zero-Trust Pumi AI',
-    text: 'PumiAgentLoop giới hạn mỗi lượt ở 8,5 giây. Agent đề nghị gọi công cụ, còn .NET kiểm tra danh sách 15 công cụ và thực thi theo phiên người dùng. PumiFactSheet kiểm tra số liệu trong câu trả lời. Với yêu cầu ghi chi, Pumi tạo thẻ nháp và chờ bạn xác nhận.',
+    text: 'PumiAgentLoop giới hạn mỗi lượt ở 8,5 giây. Agent đề nghị gọi công cụ, còn .NET kiểm tra danh sách 16 công cụ và thực thi theo phiên người dùng. PumiFactSheet kiểm tra số liệu trong câu trả lời. Với yêu cầu ghi chi, Pumi tạo thẻ nháp và chờ bạn xác nhận.',
     figures: [
-      [workflow, 'Luồng nhận diện và xử lý yêu cầu'],
-      [loop, 'Vòng lặp công cụ của Pumi'],
+      [loop, 'Vòng lặp công cụ và Fast Path của Pumi'],
       [trust, 'Từ đề xuất đến xác nhận ghi sổ'],
     ],
+  },
+  {
+    id: 'workflow',
+    title: 'Quy trình phát triển & CI/CD',
+    text: 'Thay đổi đi qua nhánh tách biệt, 6 lane CI chạy song song (gồm 2×2 shard Playwright) và 4 luồng triển khai tự động: Staging, Pumo Lab, Landing và Production.',
+    figures: [[workflow, 'Quy trình phát triển, CI song song và triển khai']],
   },
 ] as const;
 /** Read chapters in place, preserving the current app state. @returns Handbook and zoom dialog. */
@@ -135,7 +167,7 @@ export function LabDocsView({ openApi }: { openApi: (e: Endpoint) => void }) {
                     </div>
                     <div>
                       <strong>
-                        15 <small>/ 8,5 s</small>
+                        16 <small>/ 8,5 s</small>
                       </strong>
                       Pumi Tools / giới hạn mỗi lượt
                     </div>
