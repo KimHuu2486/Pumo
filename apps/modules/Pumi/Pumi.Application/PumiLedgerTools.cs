@@ -242,7 +242,7 @@ internal sealed partial class PumiToolbox
 
         if (entries.Count == MaxRows)
         {
-            output.Note($"Đang hiển thị {MaxRows} giao dịch gần nhất khớp điều kiện.");
+            output.Note($"Tổng trên chỉ tính từ {MaxRows} giao dịch gần nhất khớp điều kiện.");
         }
 
         var shown = entries.Take(10).ToArray();
@@ -303,9 +303,14 @@ internal sealed partial class PumiToolbox
                 "answer", "Hiện không có giao dịch nào đang chờ phân loại.", 0)));
         }
 
+        var totalUnclassified = keyword is null ? await ledger.CountUnclassifiedEntriesAsync(scope.UserId, ct) : entries.Count;
         var totalExpense = entries.Where(e => e.IsExpense).Sum(e => e.AmountVnd);
         var totalIncome = entries.Where(e => !e.IsExpense).Sum(e => e.AmountVnd);
-        output.Text("Số giao dịch chờ phân loại", entries.Count.ToString(CultureInfo.InvariantCulture));
+        output.Text("Số giao dịch chờ phân loại", Math.Max(totalUnclassified, entries.Count).ToString(CultureInfo.InvariantCulture));
+        if (entries.Count == MaxRows)
+        {
+            output.Note($"Tổng trên chỉ tính từ {MaxRows} giao dịch gần nhất chờ phân loại.");
+        }
         if (totalExpense > 0)
         {
             output.Money("Tổng chi chờ phân loại", totalExpense);

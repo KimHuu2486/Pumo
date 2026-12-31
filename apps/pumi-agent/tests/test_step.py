@@ -204,3 +204,16 @@ def test_prompt_documents_new_tools_and_step_timeout_setting(client, gemini, mon
     assert "chưa phân loại" in prompt
     assert "chưa phân bổ" in prompt
     assert "starting with '- '" in prompt
+
+
+def test_step_uses_configured_timeout(client, gemini):
+    """Ensure non-receipt Gemini calls pass step_timeout_ms instead of httpx default 5s.
+
+    Returns: None.
+    """
+    gemini.return_value = reply({"text": "Ok."})
+    response = client.post(PATH, json=ASK["request"], headers=headers())
+    assert response.status_code == 200
+    request = gemini.await_args.args[0]
+    expected = client.app.state.settings.step_timeout_ms / 1000
+    assert request.extensions["timeout"]["read"] == expected

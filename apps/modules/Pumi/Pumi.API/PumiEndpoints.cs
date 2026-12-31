@@ -369,7 +369,7 @@ public static class PumiEndpoints
                 chatType = ReadString(cbChat, "type") ?? "private";
             }
 
-            var (senderId, senderName) = ReadTelegramSender(callback);
+            var (senderId, senderName, senderUsername) = ReadTelegramSender(callback);
             chatId ??= senderId;
             if (string.IsNullOrWhiteSpace(chatId))
             {
@@ -377,7 +377,7 @@ public static class PumiEndpoints
             }
 
             var dedup = !string.IsNullOrWhiteSpace(updateId) ? $"tg-upd:{updateId}" : callbackId;
-            return new TelegramBotIncomingUpdate(dedup, chatId, chatType, senderId ?? chatId, senderName, null, callbackId, data);
+            return new TelegramBotIncomingUpdate(dedup, chatId, chatType, senderId ?? chatId, senderName, null, callbackId, data, senderUsername);
         }
 
         if (!root.TryGetProperty("message", out var message) || message.ValueKind != JsonValueKind.Object)
@@ -399,7 +399,7 @@ public static class PumiEndpoints
             msgChatType = ReadString(chat, "type") ?? "private";
         }
 
-        var (msgSenderId, msgSenderName) = ReadTelegramSender(message);
+        var (msgSenderId, msgSenderName, msgSenderUsername) = ReadTelegramSender(message);
         msgChatId ??= msgSenderId;
         if (string.IsNullOrWhiteSpace(msgChatId))
         {
@@ -408,22 +408,23 @@ public static class PumiEndpoints
 
         var messageId = ReadString(message, "message_id");
         var msgDedup = !string.IsNullOrWhiteSpace(updateId) ? $"tg-upd:{updateId}" : messageId;
-        return new TelegramBotIncomingUpdate(msgDedup, msgChatId, msgChatType, msgSenderId ?? msgChatId, msgSenderName, text);
+        return new TelegramBotIncomingUpdate(msgDedup, msgChatId, msgChatType, msgSenderId ?? msgChatId, msgSenderName, text, SenderUsername: msgSenderUsername);
     }
 
-    private static (string? SenderId, string? SenderName) ReadTelegramSender(JsonElement container)
+    private static (string? SenderId, string? SenderName, string? SenderUsername) ReadTelegramSender(JsonElement container)
     {
         if (!container.TryGetProperty("from", out var from) || from.ValueKind != JsonValueKind.Object)
         {
-            return (null, null);
+            return (null, null, null);
         }
 
         var id = ReadString(from, "id");
         var firstName = ReadString(from, "first_name")?.Trim();
         var lastName = ReadString(from, "last_name")?.Trim();
+        var username = ReadString(from, "username")?.Trim().TrimStart('@');
         var fullName = string.Join(' ', new[] { firstName, lastName }.Where(s => !string.IsNullOrWhiteSpace(s)));
-        var name = string.IsNullOrWhiteSpace(fullName) ? ReadString(from, "username") : fullName;
-        return (id, string.IsNullOrWhiteSpace(name) ? null : name);
+        var name = string.IsNullOrWhiteSpace(fullName) ? username : fullName;
+        return (id, string.IsNullOrWhiteSpace(name) ? null : name, string.IsNullOrWhiteSpace(username) ? null : username);
     }
 
     private static async Task<IResult> ReceiveZaloBotWebhookAsync(

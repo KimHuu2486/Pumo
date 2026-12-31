@@ -104,6 +104,8 @@ public interface ILedgerStore
     Task<SourceWallet?> FindSourceWalletAsync(Guid userId, Guid walletId, CancellationToken ct);
     Task<List<SourceWallet>> ListActiveLinkedWalletsAsync(Guid userId, string provider, CancellationToken ct) =>
         Task.FromResult<List<SourceWallet>>([]);
+    Task<List<SourceWallet>> ListNonDeletedLinkedWalletsAsync(Guid userId, string provider, CancellationToken ct) =>
+        ListActiveLinkedWalletsAsync(userId, provider, ct);
     Task<SourceWallet?> FindLinkedWalletByAccountAsync(string provider, string providerAccountId, CancellationToken ct);
     Task<Dictionary<Guid, SourceWallet>> FindManualWalletsByIdsAsync(Guid userId, IReadOnlyCollection<Guid> ids, CancellationToken ct);
     Task<PurposeWallet?> FindPurposeWalletAsync(Guid userId, Guid purposeId, CancellationToken ct);

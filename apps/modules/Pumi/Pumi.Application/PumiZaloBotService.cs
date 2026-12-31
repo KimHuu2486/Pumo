@@ -245,7 +245,7 @@ public sealed partial class PumiZaloBotService(
         if (command is "/sodu" or "/ngansach")
         {
             var reply = command == "/sodu"
-                ? await BotQuickCommands.BalanceAsync(link.UserId, ledger, ct)
+                ? await BotQuickCommands.BalanceAsync(link.UserId, ledger, clock, ct)
                 : await BotQuickCommands.BudgetAsync(link.UserId, ledger, planning, ct);
             link.LastInteractionAt = clock.GetUtcNow();
             await UpdateLinkAsync(link, ct, activityOnly: true);
@@ -330,19 +330,34 @@ public sealed partial class PumiZaloBotService(
 
     private async Task<string> HandleCancelDraftAsync(ZaloBotLink link, Guid draftId, CancellationToken ct)
     {
+        var alreadySaved = false;
         try
         {
-            await draftWorkflow.CancelAsync(link.UserId, draftId, ct);
+            alreadySaved = (await assistant.ReadDraftAsync(link.UserId, draftId, ct)).TransactionId.HasValue;
         }
         catch (DraftRuleException)
         {
-            // Draft may already be cancelled or confirmed on web; clear the stale pointer cleanly.
+            // Missing draft: fall through to the cancel path, which clears the pointer.
+        }
+
+        if (!alreadySaved)
+        {
+            try
+            {
+                await draftWorkflow.CancelAsync(link.UserId, draftId, ct);
+            }
+            catch (DraftRuleException)
+            {
+                // Draft may already be cancelled or confirmed on web; clear the stale pointer cleanly.
+            }
         }
 
         link.PendingDraftId = null;
         link.LastInteractionAt = clock.GetUtcNow();
         await UpdateLinkAsync(link, ct);
-        return "Đã hủy bản nháp giao dịch.";
+        return alreadySaved
+            ? "Bản nháp này đã được lưu trước đó rồi, không thể hủy."
+            : "Đã hủy bản nháp giao dịch.";
     }
 
     private async Task<string> HandleConfirmDraftAsync(ZaloBotLink link, Guid draftId, int? walletIndex, CancellationToken ct)
@@ -379,13 +394,19 @@ public sealed partial class PumiZaloBotService(
         Guid? sourceWalletId = null;
         if (walletIndex.HasValue)
         {
-            if (walletIndex.Value <= wallets.Count)
+            if (wallets.Count == 0 && draft.SourceWalletId.HasValue)
+            {
+                sourceWalletId = draft.SourceWalletId.Value;
+            }
+            else if (walletIndex.Value <= wallets.Count)
             {
                 sourceWalletId = wallets[walletIndex.Value - 1].Id;
             }
             else
             {
-                return $"Không có ví số {walletIndex.Value}. Hãy chọn từ 1 đến {wallets.Count}.";
+                return wallets.Count > 0
+                    ? $"Không có ví số {walletIndex.Value}. Hãy chọn từ 1 đến {wallets.Count}."
+                    : $"Không có ví số {walletIndex.Value}.";
             }
         }
         else if (draft.SourceWalletId.HasValue)
@@ -432,7 +453,19 @@ public sealed partial class PumiZaloBotService(
             await UpdateLinkAsync(link, ct);
             return ex.Message;
         }
+        catch (DomainRuleException ex)
+        {
+            // Keep PendingDraftId so the user can fix the cause and retry.
+            return ex.Message;
+        }
+        catch (FluentValidation.ValidationException ex)
+        {
+            return FirstValidationMessage(ex);
+        }
     }
+
+    private static string FirstValidationMessage(FluentValidation.ValidationException ex) =>
+        ex.Errors.Select(e => e.ErrorMessage).FirstOrDefault(m => !string.IsNullOrWhiteSpace(m)) ?? ex.Message;
 
     private async Task<string> HandleAssistantQueryAsync(ZaloBotLink link, ZaloBotIncomingMessage incoming, CancellationToken ct)
     {
@@ -442,9 +475,13 @@ public sealed partial class PumiZaloBotService(
         {
             response = await assistant.QueryAsync(link.UserId, requestId, incoming.Text.Trim(), ct, link.ConversationId);
         }
-        catch (DraftRuleException ex)
+        catch (DomainRuleException ex)
         {
             return ex.Message;
+        }
+        catch (FluentValidation.ValidationException ex)
+        {
+            return FirstValidationMessage(ex);
         }
         catch (PumiProviderBusyException ex)
         {
@@ -463,7 +500,7 @@ public sealed partial class PumiZaloBotService(
             return BotReplyFormatter.FormatDraftPrompt(draft, response.Message);
         }
 
-        await UpdateLinkAsync(link, ct);
+        await UpdateLinkAsync(link, ct, activityOnly: true);
         return BotReplyFormatter.FormatAssistantReply(response);
     }
 

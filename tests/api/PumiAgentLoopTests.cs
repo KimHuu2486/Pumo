@@ -918,7 +918,7 @@ public sealed class PumiAgentLoopTests : IDisposable
         var result = await Assistant(script, recurring: fakeRecurring)
             .QueryAsync(_user, Guid.NewGuid(), "Tháng tới tôi sắp phải đóng những khoản định kỳ nào?");
         Assert.Equal("answer", result.Kind);
-        Assert.Contains("3.150.000 ₫", result.Message, StringComparison.Ordinal);
+        Assert.Contains("3.300.000 ₫", result.Message, StringComparison.Ordinal);
         Assert.Contains("Tiền Internet", script.Requests[1], StringComparison.Ordinal);
         Assert.Contains("Tiền nhà", script.Requests[1], StringComparison.Ordinal);
         Assert.DoesNotContain("Bảo hiểm năm", script.Requests[1], StringComparison.Ordinal);

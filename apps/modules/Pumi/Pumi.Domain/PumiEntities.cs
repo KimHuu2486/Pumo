@@ -569,7 +569,7 @@ public static partial class TransactionTextParser
     private const int RegexTimeoutMs = 250;
 
     [GeneratedRegex(
-        @"(?<![\d.,])(?<amount>[0-9]+(?:[.,][0-9]+)*)\s*(?<unit>nghìn|ngàn|triệu|k|tr|vnd|đ)(?!\p{L})",
+        @"(?<![\d.,\-])(?<amount>[0-9]+(?:[.,][0-9]+)*)\s*(?<unit>nghìn|ngàn|triệu|k|tr|vnd|đ)(?!\p{L})",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
         RegexTimeoutMs)]
     private static partial Regex AmountPattern();
@@ -595,13 +595,13 @@ public static partial class TransactionTextParser
     [GeneratedRegex(@"(?<!\d)\d{1,2}[/\-]\d{1,2}(?![/\-\d])", RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex ShortDatePattern();
 
-    [GeneratedRegex(@"(?<!\p{L})tháng\s+(?<m>\d{1,2})(?:\s*[/\-]\s*(?<y>\d{4}))?(?!\d)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
+    [GeneratedRegex(@"(?<!\p{L})tháng\s+(?<m>\d{1,2})(?:\s*(?:[/\-]|năm\s+)\s*(?<y>\d{4}))?(?!\d)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex ExplicitMonthPattern();
 
     [GeneratedRegex(@"tháng\s+(?<m>\d{1,2})(?:\s*(?:/|-|năm\s*)\s*(?<y>\d{4}))?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex BudgetMonthPattern();
 
-    [GeneratedRegex(@"(?<!\d)(?<d1>\d{1,2})\s*[–\-]\s*(?<d2>\d{1,2})/(?<m>\d{1,2})(?:/(?<y>\d{4}))?(?!\d)", RegexOptions.CultureInvariant, RegexTimeoutMs)]
+    [GeneratedRegex(@"(?<![\d/\-])(?<d1>\d{1,2})\s*[–\-]\s*(?<d2>\d{1,2})/(?<m>\d{1,2})(?:/(?<y>\d{4}))?(?!\d)", RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex CompactSameMonthRangePattern();
 
     [GeneratedRegex(@"(?<from>\d{1,2}[/\-]\d{1,2}(?:[/\-]\d{4})?)\s*(?:đến(?:\s+ngày)?|tới(?:\s+ngày)?|\-|–)\s*(?<to>\d{1,2}[/\-]\d{1,2}(?:[/\-]\d{4})?)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]

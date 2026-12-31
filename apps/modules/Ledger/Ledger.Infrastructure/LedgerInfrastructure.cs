@@ -158,7 +158,7 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock, IUni
 
     // SumConfirmedBalanceAsync applies the ConfirmedBalanceVnd calculation to keep unconfirmed funds excluded.
     public Task ResumeUnreconciledBalancesFromAsync(Guid owner, DateTimeOffset start, CancellationToken ct) =>
-        ActiveSources.Where(x => x.UserId == owner && x.ExcludeBalanceUntil == DateTimeOffset.MaxValue)
+        ActiveSources.Where(x => x.UserId == owner && x.ExcludeBalanceUntil != null && x.ExcludeBalanceUntil > start)
             .ExecuteUpdateAsync(set => set.SetProperty(x => x.ExcludeBalanceUntil, start), ct);
 
     public async Task ExpireArchivesAsync(DateTimeOffset cutoff, CancellationToken ct)
@@ -302,6 +302,11 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock, IUni
 
     public Task<List<SourceWallet>> ListActiveLinkedWalletsAsync(Guid userId, string provider, CancellationToken ct) =>
         ActiveSources.Where(x => x.UserId == userId && x.Provider == provider).ToListAsync(ct);
+
+    public Task<List<SourceWallet>> ListNonDeletedLinkedWalletsAsync(Guid userId, string provider, CancellationToken ct) =>
+        db.SourceWallets
+            .Where(x => x.UserId == userId && x.DeletedAt == null && x.Provider == provider && x.ProviderAccountId != null)
+            .ToListAsync(ct);
 
     public Task<SourceWallet?> FindLinkedWalletByAccountAsync(string provider, string providerAccountId, CancellationToken ct) =>
         ActiveSources.SingleOrDefaultAsync(x => x.Provider == provider && x.ProviderAccountId != null && x.ProviderAccountId.ToLower() == providerAccountId.ToLower(), ct);

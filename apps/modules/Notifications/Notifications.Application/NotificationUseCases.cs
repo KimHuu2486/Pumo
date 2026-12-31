@@ -60,7 +60,7 @@ public sealed class NotificationService(
 
         if (activated)
         {
-            await DispatchBotAlertsAsync(request, ct);
+            await unitOfWork.RunAfterCommitAsync(c => DispatchBotAlertsAsync(request, c), ct);
         }
     }
 
@@ -133,13 +133,16 @@ public sealed class NotificationService(
         if (newlyActivated.Count == 0 || botDispatchers is null) return;
 
         // Share one deadline across all messages and channels, after the inbox write.
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(8), clock);
-        using var batch = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
-        foreach (var request in newlyActivated)
+        await unitOfWork.RunAfterCommitAsync(async c =>
         {
-            if (batch.IsCancellationRequested) break;
-            await DispatchBotAlertsAsync(request, batch.Token);
-        }
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(8), clock);
+            using var batch = CancellationTokenSource.CreateLinkedTokenSource(c, deadline.Token);
+            foreach (var request in newlyActivated)
+            {
+                if (batch.IsCancellationRequested) break;
+                await DispatchBotAlertsAsync(request, batch.Token);
+            }
+        }, ct);
     }
 
     private async Task DispatchBotAlertsAsync(NotificationRequest request, CancellationToken ct)

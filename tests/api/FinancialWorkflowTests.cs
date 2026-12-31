@@ -1273,7 +1273,7 @@ public sealed class PurposePauseReclaimHandlerTests
             }
         }
 
-        Assert.DoesNotContain(notifications.Published, n => n.DeduplicationKey.Contains(tooOldPeriod.Id.ToString(), StringComparison.Ordinal));
+        Assert.Contains(notifications.Published, n => n.DeduplicationKey == $"funds:{tooOldPeriod.Id}" && !n.Active);
     }
 
     /// <summary>Verifies monthly plans effective on day 31 clamp short months (Feb/Apr) and restore day 31 on later months.</summary>

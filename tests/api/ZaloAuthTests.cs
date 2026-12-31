@@ -367,6 +367,7 @@ public sealed class ZaloAuthTests
         public Task<ModAlert?> FindPendingAlertAsync(Guid accountId, string kind, CancellationToken ct) => Task.FromResult<ModAlert?>(null);
         public Task<DateTimeOffset?> FindLastAlertResolvedAtAsync(Guid accountId, string kind, CancellationToken ct) => Task.FromResult<DateTimeOffset?>(null);
         public Task<ModAlert?> FindAlertByIdAsync(Guid id, CancellationToken ct) => Task.FromResult<ModAlert?>(null);
+        public Task<(Guid AccountId, string Kind)?> FindAlertLockKeyAsync(Guid id, CancellationToken ct) => Task.FromResult<(Guid AccountId, string Kind)?>(null);
         public Task AddAlertAsync(ModAlert alert, CancellationToken ct) => Task.CompletedTask;
         public Task<List<ModAlertSummary>> ListAlertsAsync(string? status, CancellationToken ct) => Task.FromResult<List<ModAlertSummary>>([]);
         public Task<AccountAvatar?> FindAvatarAsync(Guid accountId, CancellationToken ct) => Task.FromResult<AccountAvatar?>(null);

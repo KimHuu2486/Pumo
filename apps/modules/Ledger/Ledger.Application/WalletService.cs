@@ -221,7 +221,7 @@ public sealed class WalletService(
             events.Publish(new SourceWalletArchivedEvent(
                 owner,
                 id,
-                wallet.ArchivedAt.HasValue && wasIncludedInConfirmedBalance && wallet.BalanceVnd != 0));
+                wallet.ArchivedAt.HasValue && wasIncludedInConfirmedBalance && wallet.ConfirmedBalanceVnd > 0));
             events.Publish(new FinancialStateChangedEvent(owner));
             return Describe(wallet);
         }, ct: ct);

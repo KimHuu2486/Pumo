@@ -23,14 +23,15 @@ public abstract class LeaderPeriodicWorker(
     /// <summary>Executes one leader-locked sweep using the supplied scoped service provider.</summary>
     protected abstract Task ExecuteSweepAsync(IServiceProvider services, CancellationToken stoppingToken);
 
-    /// <summary>Executes an action per owner in isolated DI scopes so a single owner failure never aborts the sweep.</summary>
-    protected async Task ExecutePerOwnerAsync(
+    /// <summary>Executes an action per owner in isolated DI scopes so a single owner failure never aborts the sweep. Returns the count of failed owners.</summary>
+    protected async Task<int> ExecutePerOwnerAsync(
         IEnumerable<Guid> owners,
         Func<IServiceProvider, Guid, CancellationToken, Task> action,
         CancellationToken stoppingToken)
     {
         ArgumentNullException.ThrowIfNull(owners);
         ArgumentNullException.ThrowIfNull(action);
+        var failures = 0;
         foreach (var owner in owners)
         {
             await using var ownerScope = Scopes.CreateAsyncScope();
@@ -44,9 +45,11 @@ public abstract class LeaderPeriodicWorker(
             }
             catch (Exception error)
             {
+                failures++;
                 logger.LogError(error, "Background sweep {LockName} failed for owner {Owner}.", lockName, owner);
             }
         }
+        return failures;
     }
 
     /// <inheritdoc />

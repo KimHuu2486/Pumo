@@ -90,6 +90,30 @@ public sealed class ZaloBotHttpClient : IZaloBotClient, IDisposable
             new { chat_id = chatId, text },
             ct);
         response.EnsureSuccessStatusCode();
+
+        var body = await response.Content.ReadAsStringAsync(ct);
+        if (string.IsNullOrWhiteSpace(body)) return;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(body);
+            if (doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object &&
+                doc.RootElement.TryGetProperty("ok", out var okProp) &&
+                okProp.ValueKind == System.Text.Json.JsonValueKind.False)
+            {
+                var status = System.Net.HttpStatusCode.BadGateway;
+                if (doc.RootElement.TryGetProperty("error_code", out var codeProp) &&
+                    codeProp.TryGetInt32(out var code) &&
+                    code is >= 400 and <= 599)
+                {
+                    status = (System.Net.HttpStatusCode)code;
+                }
+                throw new HttpRequestException($"Zalo Bot API returned ok=false ({(int)status}).", null, status);
+            }
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            // Non-JSON 2xx response is treated as accepted.
+        }
     }
 
     /// <summary>Disposes the underlying HTTP client.</summary>

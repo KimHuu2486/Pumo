@@ -135,6 +135,7 @@ class Gemini:
         )
         self.optimize_receipts = settings.optimize_receipts
         self.receipt_timeout = settings.receipt_timeout_ms / 1000
+        self.step_timeout = settings.step_timeout_ms / 1000
 
     def _check_capacity(self) -> None:
         """Reject new and queued work while this model is rate limited.
@@ -160,7 +161,9 @@ class Gemini:
                     self.url, headers=headers, content=stream, timeout=self.receipt_timeout
                 )
             else:
-                response = await self.client.post(self.url, headers=headers, json=body)
+                response = await self.client.post(
+                    self.url, headers=headers, json=body, timeout=self.step_timeout
+                )
         except httpx.TimeoutException:
             raise ProviderError("DEADLINE_EXCEEDED") from None
         except (httpx.HTTPError, UnicodeError):

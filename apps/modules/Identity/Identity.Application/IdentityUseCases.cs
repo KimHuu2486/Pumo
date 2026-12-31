@@ -130,6 +130,9 @@ public interface IIdentityStore
     Task<ModAlert?> FindPendingAlertAsync(Guid accountId, string kind, CancellationToken ct);
     Task<DateTimeOffset?> FindLastAlertResolvedAtAsync(Guid accountId, string kind, CancellationToken ct);
     Task<ModAlert?> FindAlertByIdAsync(Guid id, CancellationToken ct);
+
+    /// <summary>Reads only the advisory-lock key parts of an alert without tracking the entity.</summary>
+    Task<(Guid AccountId, string Kind)?> FindAlertLockKeyAsync(Guid id, CancellationToken ct);
     Task AddAlertAsync(ModAlert alert, CancellationToken ct);
     Task<List<ModAlertSummary>> ListAlertsAsync(string? status, CancellationToken ct);
 

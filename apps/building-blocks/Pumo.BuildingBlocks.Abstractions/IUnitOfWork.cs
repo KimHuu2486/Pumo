@@ -20,6 +20,9 @@ public interface IUnitOfWork
         IsolationLevel isolationLevel = IsolationLevel.ReadCommitted,
         CancellationToken ct = default);
 
+    /// <summary>Runs a callback strictly after the outermost transaction commits, or immediately when no transaction is active. Skipped on rollback.</summary>
+    Task RunAfterCommitAsync(Func<CancellationToken, Task> callback, CancellationToken ct = default) => callback(ct);
+
     /// <summary>Serializes concurrent mutations for a given account owner inside the active transaction.</summary>
     Task AcquireOwnerLockAsync(Guid ownerId, int namespaceId = AdvisoryLockNamespaces.Owner, CancellationToken ct = default);
 

@@ -346,6 +346,15 @@ internal sealed class EfIdentityStore(IdentityDbContext db) : IIdentityStore
     public Task<ModAlert?> FindAlertByIdAsync(Guid id, CancellationToken ct) =>
         db.ModAlerts.SingleOrDefaultAsync(x => x.Id == id, ct);
 
+    public async Task<(Guid AccountId, string Kind)?> FindAlertLockKeyAsync(Guid id, CancellationToken ct)
+    {
+        var key = await db.ModAlerts.AsNoTracking()
+            .Where(x => x.Id == id)
+            .Select(x => new { x.AccountId, x.Kind })
+            .SingleOrDefaultAsync(ct);
+        return key is null ? null : (key.AccountId, key.Kind);
+    }
+
     public Task AddAlertAsync(ModAlert alert, CancellationToken ct)
     {
         db.ModAlerts.Add(alert);

@@ -82,6 +82,10 @@ public sealed class ModerationService(
             {
                 await sessions.RevokeAsync(account.Id, null, token);
             }
+            else
+            {
+                await store.ClearDeviceLoginFailuresAsync(account.Id, token);
+            }
 
             await store.AddModActionAsync(new ModAction
             {
@@ -254,7 +258,7 @@ public sealed class ModerationService(
             throw new IdentityRuleException("Quyết định xử lý không hợp lệ.");
         }
 
-        var preview = await store.FindAlertByIdAsync(alertId, ct)
+        var preview = await store.FindAlertLockKeyAsync(alertId, ct)
             ?? throw new IdentityRuleException("Không tìm thấy cảnh báo.");
         var email = await store.FindEmailByIdAsync(preview.AccountId, userRoleOnly: true, ct)
             ?? throw new IdentityRuleException("Không tìm thấy tài khoản người dùng.");

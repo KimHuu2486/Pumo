@@ -97,6 +97,7 @@ public sealed class PumiAssistantService(
 
             var classifier = _classifier;
             var agentFailed = false;
+            var handedOver = false;
             int? retryAfterSeconds = null;
             if (agentLoop is not null)
             {
@@ -115,7 +116,11 @@ public sealed class PumiAssistantService(
                         userId, requestId, turn.Kind, fingerprint, text, answered, gateCt, turn.Narration, conversation);
                 }
 
-                if (!turn.Handover)
+                if (turn.Handover)
+                {
+                    handedOver = true;
+                }
+                else
                 {
                     // The agent has used the time budget, so today's flow continues without another model call.
                     classifier = new PumiIntentClassifier(agentLoop.LocalRecognizer, null);
@@ -128,6 +133,13 @@ public sealed class PumiAssistantService(
             try
             {
                 intent = await classifier.ClassifyAsync(text, today, activeSources, activePurposes, activeGoals, gateCt);
+            }
+            catch (Exception ex) when (handedOver && agentLoop is not null &&
+                (ex is HttpRequestException || (ex is OperationCanceledException && !gateCt.IsCancellationRequested)))
+            {
+                // The agent already spent part of the budget before handover; fall back to local rules instead of 502.
+                intent = await new PumiIntentClassifier(agentLoop.LocalRecognizer, null)
+                    .ClassifyAsync(text, today, activeSources, activePurposes, activeGoals, gateCt);
             }
             catch (DraftRuleException recognitionError)
             {
@@ -375,11 +387,12 @@ public sealed class PumiAssistantService(
             }
 
             var today = BusinessCalendar.Today(clock);
+            var cleanNarration = string.IsNullOrWhiteSpace(narration) ? null : narration;
             var json = JsonSerializer.Serialize(response, PumiEntityResolver.JsonOptions);
-            if (narration is not null)
+            if (cleanNarration is not null)
             {
                 var stored = JsonNode.Parse(json)!.AsObject();
-                stored[NarrationField] = narration;
+                stored[NarrationField] = cleanNarration;
                 json = stored.ToJsonString(PumiEntityResolver.JsonOptions);
             }
 
@@ -389,6 +402,6 @@ public sealed class PumiAssistantService(
             await draftStore.SaveChangesAsync(token);
 
             var usage = await drafts.CountTodayAsync(userId, token);
-            return response with { Message = narration ?? response.Message, UsageToday = usage };
+            return response with { Message = cleanNarration ?? response.Message, UsageToday = usage };
         }, ct: ct);
 }

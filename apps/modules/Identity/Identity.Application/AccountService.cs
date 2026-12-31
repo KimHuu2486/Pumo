@@ -154,6 +154,7 @@ public sealed class AccountService(
 
             account.PasswordHash = hasher.Hash(replacement);
             account.ClearLoginFailures();
+            await store.ClearDeviceLoginFailuresAsync(account.Id, token);
             await sessions.RevokeAsync(id, null, token);
             await store.SaveChangesAsync(token);
             await notifications.PublishAsync(new NotificationRequest(

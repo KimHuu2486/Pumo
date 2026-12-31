@@ -227,7 +227,7 @@ public sealed class PumiTelegramBotTests
         var flatButtons = draftMsg.Keyboard!.SelectMany(r => r).ToList();
         var bankButton = flatButtons.First(b => b.Text.Contains("MBbank"));
         Assert.StartsWith("ok:", bankButton.CallbackData);
-        Assert.EndsWith(":2", bankButton.CallbackData);
+        Assert.EndsWith($":{walletBank.Id:N}"[..9], bankButton.CallbackData);
 
         // Duplicate update_id replay is ignored idempotently
         var countBeforeReplay = fakeBot.SentMessages.Count;

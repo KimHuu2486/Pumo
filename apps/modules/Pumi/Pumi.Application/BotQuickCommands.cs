@@ -10,8 +10,9 @@ namespace Pumo.Pumi;
 /// <summary>Shared read-only bot commands. Only the owner of the verified chat binding supplies the query scope.</summary>
 internal static class BotQuickCommands
 {
-    internal static async Task<string> BalanceAsync(Guid owner, ILedgerQueryFacade ledger, CancellationToken ct)
+    internal static async Task<string> BalanceAsync(Guid owner, ILedgerQueryFacade ledger, TimeProvider clock, CancellationToken ct)
     {
+        var now = clock.GetUtcNow();
         var wallets = await ledger.ListSourceWalletsAsync(owner, ct);
         var unclassified = await ledger.CountUnclassifiedEntriesAsync(owner, ct);
 
@@ -25,12 +26,24 @@ internal static class BotQuickCommands
             return "Bạn chưa có ví nguồn nào đang hoạt động. Mở Pumo để tạo ví nhé.";
         }
 
-        var total = active.Sum(w => w.ConfirmedBalanceVnd ?? w.BalanceVnd);
+        var isPendingReconcile = (WalletSummary w) =>
+            w.AwaitingReconciliation || (w.ExcludeBalanceUntil is { } until && until > now);
+        var total = active
+            .Where(w => w.ExcludeBalanceUntil is null || w.ExcludeBalanceUntil <= now)
+            .Sum(w => w.ConfirmedBalanceVnd ?? w.BalanceVnd);
         var sb = new StringBuilder();
         sb.Append("💰 Tổng số dư ví nguồn: ").Append(FormatVnd(total)).Append('\n');
         foreach (var w in active.Take(10))
         {
-            sb.Append("\n• ").Append(BotReplyFormatter.SingleLine(w.Name)).Append(" · ").Append(FormatVnd(w.ConfirmedBalanceVnd ?? w.BalanceVnd));
+            sb.Append("\n• ").Append(BotReplyFormatter.SingleLine(w.Name));
+            if (isPendingReconcile(w))
+            {
+                sb.Append(" · Chờ đối soát");
+            }
+            else
+            {
+                sb.Append(" · ").Append(FormatVnd(w.ConfirmedBalanceVnd ?? w.BalanceVnd));
+            }
         }
 
         if (active.Count > 10)

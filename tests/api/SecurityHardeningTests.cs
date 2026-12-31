@@ -271,6 +271,12 @@ public sealed class SecurityHardeningTests
         public Task<ModAlert?> FindAlertByIdAsync(Guid id, CancellationToken ct) =>
             Task.FromResult(ModAlerts.SingleOrDefault(x => x.Id == id));
 
+        public Task<(Guid AccountId, string Kind)?> FindAlertLockKeyAsync(Guid id, CancellationToken ct)
+        {
+            var alert = ModAlerts.SingleOrDefault(x => x.Id == id);
+            return Task.FromResult<(Guid AccountId, string Kind)?>(alert is null ? null : (alert.AccountId, alert.Kind));
+        }
+
         public Task AddAlertAsync(ModAlert alert, CancellationToken ct)
         {
             ModAlerts.Add(alert);
