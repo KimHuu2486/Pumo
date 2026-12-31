@@ -216,6 +216,7 @@ public sealed class WalletDeletionAndRulesPostgresTests : PostgresWorkflowTests
             schedulePurposeId = schedulePurpose.Id;
 
             var today = BusinessCalendar.Today(clock);
+            await wallets.CreateWalletAsync(owner, "Cash", 500_000, default);
             var period = await planning.CreatePeriodAsync(owner, today, "monthly");
             await planning.ChangeAllocationAsync(owner, period.Id, Guid.NewGuid(), null, allocPurpose.Id, 100_000, default);
 
