@@ -909,7 +909,7 @@
     background: var(--surface-2);
     border-radius: 13px;
     border: 0;
-    margin: 0 0 16px;
+    margin-bottom: 16px;
     padding: 4px;
     gap: 2px;
     overflow: visible;
