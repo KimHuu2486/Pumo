@@ -31,6 +31,7 @@ import { Avatar } from '../../components/Avatar';
 import { Field } from '../../components/FormField';
 import { PasswordInput } from '../../components/PasswordInput';
 import { Modal } from '../../components/Modal';
+import { syntheticEmailProvider } from './account-email';
 import { AvatarDialog } from './AvatarDialog';
 
 interface AccountPageProps {
@@ -71,22 +72,6 @@ function isMobileDeviceLabel(label: string): boolean {
   return /iPhone|iPad|iOS|Android|Di động|Ứng dụng Pumo/i.test(label);
 }
 
-/** Checks whether an account uses a non-routable synthetic email created for Zalo-only sign-in.
- * @param email Account email string.
- * @returns True when the email is a synthetic Zalo placeholder.
- */
-function isSyntheticZaloEmail(email: string): boolean {
-  return email.trim().toLowerCase().endsWith('@zalo.pumo.invalid');
-}
-
-/** Checks whether an account uses a non-routable synthetic email created for Telegram-only sign-in.
- * @param email Account email string.
- * @returns True when the email is a synthetic Telegram placeholder.
- */
-function isSyntheticTelegramEmail(email: string): boolean {
-  return email.trim().toLowerCase().endsWith('@telegram.pumo.invalid');
-}
-
 /** Formats the active login methods label for the security summary card.
  * @param hasPassword Whether a local password is configured.
  * @param hasGoogle Whether Google Sign-In is linked.
@@ -123,6 +108,7 @@ export function AccountPage({
   onRecover,
 }: AccountPageProps): JSX.Element {
   const { token, state, clearSession } = useWorkspace();
+  const provider = syntheticEmailProvider(account.email);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState({
     name: account.name,
@@ -672,11 +658,9 @@ export function AccountPage({
               items={[
                 {
                   label: 'Email',
-                  value: isSyntheticZaloEmail(account.email)
-                    ? 'Chưa gắn email (Zalo)'
-                    : isSyntheticTelegramEmail(account.email)
-                      ? 'Chưa gắn email (Telegram)'
-                      : account.email,
+                  value: provider
+                    ? `Chưa gắn email (${provider})`
+                    : account.email,
                 },
                 ...(!apiMode
                   ? [{ label: 'Điện thoại', value: account.phone || 'Chưa có' }]
@@ -722,10 +706,8 @@ export function AccountPage({
             >
               Đổi mật khẩu
             </button>
-          ) : isSyntheticZaloEmail(account.email) ? (
-            <p>Tài khoản tạo qua Zalo chưa gắn email.</p>
-          ) : isSyntheticTelegramEmail(account.email) ? (
-            <p>Tài khoản tạo qua Telegram chưa gắn email.</p>
+          ) : provider ? (
+            <p>Tài khoản tạo qua {provider} chưa gắn email.</p>
           ) : (
             <>
               <p>Tài khoản Google chưa có mật khẩu.</p>

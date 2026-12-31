@@ -660,35 +660,6 @@ export async function applyAccount(
     const session = startSession(identities, account, now);
     return { identities, account, session };
   }
-  if (!actor)
-    return fail('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
-  if (command.type === 'account.linkZalo') {
-    if (actor.role !== 'user' || actor.status === 'locked') {
-      return fail('Chỉ áp dụng với tài khoản người dùng đang hoạt động.');
-    }
-    actor.zalo = true;
-    return {
-      identities,
-      account: actor,
-      message: 'Đã liên kết tài khoản Zalo.',
-    };
-  }
-  if (command.type === 'account.unlinkZalo') {
-    if (actor.role !== 'user' || actor.status === 'locked') {
-      return fail('Chỉ áp dụng với tài khoản người dùng đang hoạt động.');
-    }
-    if (!actor.password && !actor.google && !actor.telegram) {
-      return fail(
-        'Cần thiết lập mật khẩu hoặc liên kết Google/Telegram trước khi hủy liên kết Zalo.',
-      );
-    }
-    actor.zalo = false;
-    return {
-      identities,
-      account: actor,
-      message: 'Đã hủy liên kết tài khoản Zalo.',
-    };
-  }
   if (command.type === 'account.telegram') {
     if (command.outcome === 'cancel') return fail('Đã hủy đăng nhập Telegram.');
     if (command.outcome === 'fail')
@@ -718,6 +689,35 @@ export async function applyAccount(
     }
     const session = startSession(identities, account, now);
     return { identities, account, session };
+  }
+  if (!actor)
+    return fail('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+  if (command.type === 'account.linkZalo') {
+    if (actor.role !== 'user' || actor.status === 'locked') {
+      return fail('Chỉ áp dụng với tài khoản người dùng đang hoạt động.');
+    }
+    actor.zalo = true;
+    return {
+      identities,
+      account: actor,
+      message: 'Đã liên kết tài khoản Zalo.',
+    };
+  }
+  if (command.type === 'account.unlinkZalo') {
+    if (actor.role !== 'user' || actor.status === 'locked') {
+      return fail('Chỉ áp dụng với tài khoản người dùng đang hoạt động.');
+    }
+    if (!actor.password && !actor.google && !actor.telegram) {
+      return fail(
+        'Cần thiết lập mật khẩu hoặc liên kết Google/Telegram trước khi hủy liên kết Zalo.',
+      );
+    }
+    actor.zalo = false;
+    return {
+      identities,
+      account: actor,
+      message: 'Đã hủy liên kết tài khoản Zalo.',
+    };
   }
   if (command.type === 'account.linkTelegram') {
     if (actor.role !== 'user' || actor.status === 'locked') {
