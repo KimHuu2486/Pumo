@@ -1,6 +1,6 @@
 /** Purpose: Verify the floating Pumi chat panel opens in place, shares conversation state with /pumi, survives desktop navigation, prefills without sending and restores focus on Escape. */
 import { expect, test, type Locator } from '@playwright/test';
-import { login } from './prototype-helpers';
+import { login, pinDemoClock } from './prototype-helpers';
 
 test.describe(
   'Floating Pumi chat panel',
@@ -114,19 +114,25 @@ test.describe(
     );
 
     test(
-      'quick ask prefills without sending',
-      /** Verifies clicking the Overview Pumi quick-ask card opens the panel with prefilled text and zero sent user messages. @param fixtures Playwright page fixture. @returns Nothing. */ async ({
+      'overview Pumi card shows budget insight and opens receipt scan without sending',
+      /** Verifies the redesigned Overview Pumi card displays the active budget insight, links to /budgets, and opens receipt scan without sending a user message. @param fixtures Playwright page fixture. @returns Nothing. */ async ({
         page,
       }) => {
+        await pinDemoClock(page);
         await login(page, '/overview');
-        await page
-          .getByRole('button', { name: /Hôm nay chi 50\.000 tiền mặt ăn trưa/ })
+        const card = page.locator('.overview-pumi-card');
+        await expect(
+          card.getByRole('heading', { name: 'Pumi nhận thấy', exact: true }),
+        ).toBeVisible();
+        await expect(card).toContainText(/đã dùng \d+% hạn mức/);
+        await expect(
+          card.getByRole('link', { name: /Xem ngân sách/ }),
+        ).toHaveAttribute('href', '#/budgets');
+        await card
+          .getByRole('button', { name: 'Quét hóa đơn', exact: true })
           .click();
         const dialog = page.getByRole('dialog', { name: 'Pumi', exact: true });
         await expect(dialog).toBeVisible();
-        await expect(dialog.getByLabel('Yêu cầu của bạn')).toHaveValue(
-          'Hôm nay chi 50.000 tiền mặt ăn trưa',
-        );
         await expect(dialog.locator('.pumi-message--user')).toHaveCount(0);
       },
     );

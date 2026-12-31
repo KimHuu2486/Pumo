@@ -1,4 +1,4 @@
-/** Purpose: Render the Overview allocation strip with proportional brackets, flowed labels, hover focus dimming, limit mode and per-account configurator. */
+/** Purpose: Render the Overview allocation strip with proportional brackets, percentage legend, hover focus dimming, limit mode and per-account configurator. */
 import { useCallback, useRef, useState } from 'react';
 import type { CSSProperties, JSX } from 'react';
 import { formatAmountNumber } from '../../app/domain/money';
@@ -14,9 +14,7 @@ import {
 import { Icon } from '../../components/Button';
 import { usePageChrome } from '../../components/page-chrome-context';
 import { useActiveTheme } from '../../hooks/useActiveTheme';
-import { useCountUp } from '../../hooks/useCountUp';
 import { AllocationConfigurator } from './AllocationConfigurator';
-import { useStripLabelPositions } from './useStripLabelPositions';
 
 interface AllocationStripProps {
   accountId: string;
@@ -39,21 +37,11 @@ function safeLocalStorage(): Storage | null {
   }
 }
 
-/** Format one animated segment amount label without breaking React hook order.
- * @param props Value and intro animation flag.
- * @returns Animated formatted amount markup.
- */
-function AnimatedMoney({
-  value,
-  intro,
-}: {
-  value: number;
-  intro: boolean;
-}): JSX.Element {
-  const shown = useCountUp(value, { from: intro ? 0 : undefined });
+/** Format amounts without transient balances on view changes. @param props Segment amount. @returns Currency value. */
+function SegmentMoney({ value }: { value: number }): JSX.Element {
   return (
     <>
-      <span>{formatAmountNumber(shown)}</span>
+      {formatAmountNumber(value)}
       <span className="cur">₫</span>
     </>
   );
@@ -126,10 +114,43 @@ export function AllocationStrip({
   );
 
   const metric = sourceView ? 'remaining' : config.metric;
-  const applied = applyAllocationConfig(data.segments, config);
+  const applied = applyAllocationConfig(data.segments, {
+    ...config,
+    groupSmall: config.groupSmall && !expanded && metric !== 'limit',
+  });
+  let sourceTotal = 0;
+  for (const source of sources) sourceTotal += Math.max(0, source.value);
+  const smallSources = sources.filter(
+    /** Find minor positive balances. @param source Wallet. @returns Whether below five percent. */ (
+      source,
+    ) => source.value > 0 && source.value < sourceTotal * 0.05,
+  );
+  let sourceRows: StripSegment[] = sources;
+  if (sourceView && !expanded && smallSources.length > 1) {
+    let value = 0;
+    for (const source of smallSources) value += source.value;
+    sourceRows = [
+      ...sources.filter(
+        /** Keep larger balances. @param source Wallet. @returns Whether separate. */ (
+          source,
+        ) => !smallSources.includes(source),
+      ),
+      {
+        id: 'other',
+        color: null,
+        label: 'Khác',
+        value,
+        parts: smallSources.map(
+          /** Map small source wallet to tooltip row. @param source Source wallet. @returns Tooltip label and value. */ (
+            source,
+          ) => ({ label: source.label, value: source.value }),
+        ),
+      },
+    ];
+  }
 
   const visibleSegments: StripSegment[] = (
-    sourceView ? sources : applied.visible
+    sourceView ? sourceRows : applied.visible
   ).filter(
     /** Keep segments with positive proportional width in the active metric. @param seg Allocation segment. @returns True when rendered on the strip. */ (
       seg,
@@ -149,29 +170,10 @@ export function AllocationStrip({
     }
   }
 
-  const stripRef = useRef<HTMLDivElement>(null);
-  const labelRowRef = useRef<HTMLDivElement>(null);
-  const labelPositions = useStripLabelPositions(
-    stripRef,
-    labelRowRef,
-    visibleSegments
-      .map(
-        /** Identify one segment. @param seg Segment. @returns Id. */ (seg) =>
-          seg.id,
-      )
-      .join('|'),
-  );
   /** Resolve the painted color of a segment. @param seg Segment. @returns Displayed hex, or empty for hatched and neutral segments. */
   const paintedColor = (seg: StripSegment): string =>
     seg.id !== 'unallocated' && seg.color ? displayColor(seg.color, theme) : '';
   const textured = textureFlags(visibleSegments.map(paintedColor));
-  const hiddenLabels = visibleSegments.filter(
-    /** Keep segments whose label did not fit. @param _seg Segment. @param index Position. @returns Whether hidden. */ (
-      _seg,
-      index,
-    ) => labelPositions[index] === null,
-  );
-
   const reservedPct = Math.round(data.reservedShare * 100);
   const hasAny = visibleSegments.length > 0;
   const totalBracketWeight = reservedWeight + unallocatedWeight;
@@ -205,7 +207,7 @@ export function AllocationStrip({
         ) => ({ label: item.label, value: item.value }),
       )
     : (hotSegment?.parts ??
-      (hotSegment && hiddenLabels.includes(hotSegment)
+      (hotSegment
         ? [{ label: hotSegment.label, value: hotSegment.value }]
         : undefined));
 
@@ -308,7 +310,7 @@ export function AllocationStrip({
                     : 'Đang dành'}
               </span>
               <strong>
-                <AnimatedMoney value={reservedWeight} intro={intro} />
+                <SegmentMoney value={reservedWeight} />
               </strong>
             </div>
           )}
@@ -316,7 +318,7 @@ export function AllocationStrip({
             <div className="alloc-bracket">
               <span>Chưa phân bổ</span>
               <strong>
-                <AnimatedMoney value={unallocatedWeight} intro={intro} />
+                <SegmentMoney value={unallocatedWeight} />
               </strong>
             </div>
           )}
@@ -324,7 +326,6 @@ export function AllocationStrip({
       )}
 
       <div
-        ref={stripRef}
         className={`alloc-strip${intro ? ' is-reveal' : ''}`}
         role="list"
         aria-label={
@@ -423,77 +424,7 @@ export function AllocationStrip({
       )}
 
       {hasAny && (
-        <div className="alloc-labels" ref={labelRowRef} aria-hidden="true">
-          {visibleSegments.map(
-            /** Render one desktop label flowing under its segment. @param seg Segment data. @param position Index in the strip. @returns Label block. */ (
-              seg,
-              position,
-            ) => {
-              const isHot = hotId === seg.id;
-              const isLimitBudget =
-                metric === 'limit' && seg.limit !== undefined && seg.limit > 0;
-              const left = labelPositions[position];
-              return (
-                <div
-                  key={seg.id}
-                  className={`alloc-lab${isHot ? ' is-hot' : ''}`}
-                  data-strip-label={seg.id}
-                  style={
-                    left === null || left === undefined
-                      ? { left: 0, visibility: 'hidden' }
-                      : { left }
-                  }
-                >
-                  <span>{seg.label}</span>
-                  <strong>
-                    {isLimitBudget ? (
-                      <>
-                        còn {formatAmountNumber(seg.value)} /{' '}
-                        {formatAmountNumber(seg.limit!)}
-                        <span className="cur">₫</span>
-                      </>
-                    ) : (
-                      <AnimatedMoney value={seg.value} intro={intro} />
-                    )}
-                  </strong>
-                </div>
-              );
-            },
-          )}
-        </div>
-      )}
-
-      {hiddenLabels.length > 0 && (
-        <ul className="alloc-overflow-list" aria-hidden="true">
-          {hiddenLabels.map(
-            /** List a segment whose label did not fit under the strip. @param seg Segment data. @returns Legend row. */ (
-              seg,
-            ) => (
-              <li key={seg.id}>
-                <i
-                  className={seg.id === 'unallocated' ? 'is-free' : undefined}
-                  data-texture={
-                    textured[visibleSegments.indexOf(seg)] ? 'true' : undefined
-                  }
-                  style={
-                    {
-                      '--c': paintedColor(seg) || 'var(--ink-3)',
-                    } as CSSProperties
-                  }
-                />
-                <span>{seg.label}</span>
-                <strong>
-                  {formatAmountNumber(seg.value)}
-                  <span className="cur">₫</span>
-                </strong>
-              </li>
-            ),
-          )}
-        </ul>
-      )}
-
-      {hasAny && (
-        <ul className="alloc-list" aria-hidden="true">
+        <ul className="allocation-key">
           {visibleSegments.map(
             /** Render one mobile allocation list row with color swatch. @param seg Segment data. @param position Index in the strip. @returns Mobile list row. */ (
               seg,
@@ -508,6 +439,7 @@ export function AllocationStrip({
                 : 'var(--ink-3)';
               return (
                 <li
+                  data-strip-label={seg.id}
                   key={seg.id}
                   className={
                     isFree
@@ -522,6 +454,15 @@ export function AllocationStrip({
                     style={{ '--c': segColor } as CSSProperties}
                   />
                   <span>{seg.label}</span>
+                  <small>
+                    {segmentWeight(seg, metric) / totalBracketWeight < 0.01
+                      ? '<1'
+                      : Math.round(
+                          (segmentWeight(seg, metric) * 100) /
+                            totalBracketWeight,
+                        )}
+                    %
+                  </small>
                   <strong>
                     {isLimitBudget ? (
                       <>
@@ -530,7 +471,7 @@ export function AllocationStrip({
                         <span className="cur">₫</span>
                       </>
                     ) : (
-                      <AnimatedMoney value={seg.value} intro={intro} />
+                      <SegmentMoney value={seg.value} />
                     )}
                   </strong>
                 </li>
@@ -544,14 +485,14 @@ export function AllocationStrip({
         sources.some(
           /** Detect nonpositive balances outside the strip. @param source Source wallet. @returns Whether listed separately. */ (
             source,
-          ) => source.value <= 0,
+          ) => source.value < 0,
         ) && (
           <div className="source-zero">
             {sources.map(
               /** Preserve zero or negative amounts without drawing negative widths. @param source Source wallet. @returns Wallet amount if not in the strip. */ (
                 source,
               ) =>
-                source.value <= 0 ? (
+                source.value < 0 ? (
                   <span key={source.id}>
                     {source.label} {formatAmountNumber(source.value)} ₫
                   </span>
@@ -560,20 +501,27 @@ export function AllocationStrip({
           </div>
         )}
       <div className="alloc-foot">
-        {hasAny && (
-          <button
-            type="button"
-            className="alloc-expand subtle-link"
-            aria-expanded={expanded}
-            onClick={
-              /** Toggle the compact phone legend. @returns Nothing. */ () =>
-                setExpanded(!expanded)
-            }
-          >
-            {expanded ? 'Thu gọn' : 'Xem chi tiết'}
-            <Icon name={expanded ? 'up' : 'down'} />
-          </button>
-        )}
+        {hasAny &&
+          (isMobile ||
+            expanded ||
+            visibleSegments.some(
+              /** Check if detail rows are grouped. @param seg Segment. @returns Group flag. */ (
+                seg,
+              ) => seg.id === 'other',
+            )) && (
+            <button
+              type="button"
+              className="alloc-expand subtle-link"
+              aria-expanded={expanded}
+              onClick={
+                /** Toggle full allocation details. @returns Nothing. */ () =>
+                  setExpanded(!expanded)
+              }
+            >
+              {expanded ? 'Thu gọn' : 'Xem chi tiết'}
+              <Icon name={expanded ? 'up' : 'down'} />
+            </button>
+          )}
         <div className="alloc-foot-status">
           {data.shortfall > 0 ? (
             <p className="alloc-foot-shortfall" role="status">
@@ -583,7 +531,7 @@ export function AllocationStrip({
           ) : sourceView ? (
             <p>{sources.length} ví nguồn được tính vào tổng tài sản.</p>
           ) : hasAny ? (
-            <p>{reservedPct}% số tiền đã có chỗ dành.</p>
+            <p>Đã phân bổ {reservedPct}%</p>
           ) : (
             <p>Mọi mục đang được ẩn.</p>
           )}

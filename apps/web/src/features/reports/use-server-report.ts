@@ -10,11 +10,12 @@ import { addCalendarDays } from '../../app/domain/dates';
 import type { FinancialSnapshot } from '../../app/models/index';
 import { WorkspaceContext } from '../../app/workspace-context';
 
-/** Fetches server totals for incomplete snapshots. @param state Current snapshot. @param from Inclusive start date. @param to Inclusive end date. @returns Report groups and loading state. */
+/** Fetches server totals for incomplete snapshots. @param state Current snapshot. @param from Inclusive start date. @param to Inclusive end date. @param enabled Whether server aggregation should run for this range. @returns Report groups and loading state. */
 export function useServerReport(
   state: FinancialSnapshot,
   from: string,
   to: string,
+  enabled = true,
 ) {
   const workspace = useContext(WorkspaceContext);
   const token = workspace?.token ?? '';
@@ -24,6 +25,7 @@ export function useServerReport(
     groups: ApiSpendingGroupDto[] | null;
   } | null>(null);
   const hitEntryCap =
+    enabled &&
     apiMode &&
     'goals' in state &&
     (state.hitEntryCap === true ||

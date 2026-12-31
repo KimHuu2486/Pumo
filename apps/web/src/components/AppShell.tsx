@@ -124,7 +124,8 @@ export function AppShell({
     /** Server/test fallback assuming desktop layout. @returns False. */ () =>
       false,
   );
-  const { pumiLauncher, setUiMode } = useUiPreferences();
+  const { pumiLauncher, setUiMode, resolvedTheme, setTheme } =
+    useUiPreferences();
   const sidebarNavRef = useRef<HTMLElement>(null);
   const launcherButtonRef = useRef<HTMLButtonElement>(null);
   const [launcherHiddenToast, setLauncherHiddenToast] = useState(false);
@@ -323,6 +324,9 @@ export function AppShell({
     ],
   );
 
+  const nextTheme = ({ light: 'warm', warm: 'dark', dark: 'light' } as const)[
+    resolvedTheme
+  ];
   /** Render the single account trigger and popover menu tailored to desktop sidebar or mobile top bar.
    * @param compact Whether to render the compact mobile avatar trigger.
    * @returns Account ActionPopover element.
@@ -439,6 +443,26 @@ export function AppShell({
                   }
                 >
                   <Icon name="minimize" /> Chế độ tối giản
+                </button>
+                <button
+                  type="button"
+                  className="popover-action-item"
+                  onClick={
+                    /** Advance the shared color palette. @returns Nothing. */ () =>
+                      setTheme(nextTheme)
+                  }
+                >
+                  <Icon
+                    name={
+                      nextTheme === 'dark'
+                        ? 'moon'
+                        : nextTheme === 'warm'
+                          ? 'book'
+                          : 'sun'
+                    }
+                  />
+                  Chuyển sang giao diện{' '}
+                  {{ light: 'sáng', dark: 'tối', warm: 'giấy ấm' }[nextTheme]}
                 </button>
                 <a
                   className={`popover-action-item${path === '/settings' ? ' is-current' : ''}`}

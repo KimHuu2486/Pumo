@@ -84,14 +84,14 @@ test.describe(
 
         const width = page.viewportSize()?.width ?? 1280;
         if (width > 900) {
-          await expect(page.locator('.alloc-labels')).toContainText(
+          await expect(page.locator('.allocation-key')).toContainText(
             '/ 1.200.000',
           );
           await expect(page.locator('.alloc-brackets')).toContainText(
             'Hạn mức và mục tiêu',
           );
         } else {
-          await expect(page.locator('.alloc-list')).toContainText(
+          await expect(page.locator('.allocation-key')).toContainText(
             '/ 1.200.000',
           );
         }

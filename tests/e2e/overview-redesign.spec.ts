@@ -29,18 +29,24 @@ test.describe(
       }) => {
         await page.emulateMedia({ colorScheme: 'light' });
         const root = page.locator('html');
-        const toggle = page.locator('.overview-theme');
+        const account = page.locator('.account-button:visible');
+        const toggle = page.getByRole('button', {
+          name: /^Chuyển sang giao diện (giấy ấm|tối|sáng)$/,
+        });
+        await account.click();
         await expect(toggle).toHaveAccessibleName(
           'Chuyển sang giao diện giấy ấm',
         );
         await toggle.click();
         await expect(root).toHaveAttribute('data-theme', 'warm');
         await page.reload();
+        await account.click();
         await expect(root).toHaveAttribute('data-theme', 'warm');
         await expect(toggle.locator('[data-icon="moon"]')).toBeVisible();
         await toggle.click();
         await expect(root).toHaveAttribute('data-theme', 'dark');
         await page.reload();
+        await account.click();
         await expect(toggle.locator('[data-icon="sun"]')).toBeVisible();
         await expect(root).toHaveAttribute('data-theme', 'dark');
         await toggle.click();
@@ -55,6 +61,19 @@ test.describe(
       }) => {
         const hero = page.locator('.overview-hero');
         await expect(hero.getByText('3.955.000')).toBeVisible();
+        await hero.getByRole('button', { name: 'Ẩn số dư' }).click();
+        await expect(hero.locator('.alloc')).toBeHidden();
+        await expect(hero.getByText('3.955.000')).toBeHidden();
+        await hero.getByRole('button', { name: 'Hiện số dư' }).click();
+        await page.locator('.pace-open-table').click();
+        const table = page.locator('.pace-ledger');
+        await expect(table.locator('th')).toHaveCount(3);
+        await expect(table.locator('th').last()).toBeVisible();
+        await expect(table.locator('td').last()).toContainText('1.945.000');
+        await page.getByRole('button', { name: 'Tất cả thu chi' }).click();
+        await expect(table.locator('th')).toHaveCount(5);
+        await page.keyboard.press('Escape');
+        await expect(table).toBeHidden();
       },
     );
 

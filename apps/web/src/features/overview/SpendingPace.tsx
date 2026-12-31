@@ -3,6 +3,7 @@ import { useState, type JSX } from 'react';
 import { formatDate } from '../../app/domain/dates';
 import { formatAmountNumber, formatMoney } from '../../app/domain/money';
 import type { getReport } from '../../app/domain/prototype-selectors';
+import { Modal } from '../../components/Modal';
 import { Icon } from '../../components/Button';
 import { PacePlot } from './PacePlot';
 import { spendingPace, projectBalance } from './spending-pace';
@@ -41,51 +42,106 @@ function Vnd({ value }: { value: number }): JSX.Element {
  */
 function DataTable({
   days,
+  allDays,
 }: {
   days: Props['report']['intervals'];
+  allDays: Props['report']['intervals'];
 }): JSX.Element {
   const [open, setOpen] = useState(false);
+  const [all, setAll] = useState(false);
+  const budgetOnly = days !== allDays && !all;
   return (
-    <details
-      className="cashflow-data pace-data"
-      onToggle={
-        /** Mount rows only when expanded. @param event Toggle event. @returns Nothing. */ (
-          event,
-        ) => setOpen(event.currentTarget.open)
-      }
-    >
-      <summary>Xem bảng số liệu</summary>
+    <>
+      <button
+        type="button"
+        className="pace-open-table subtle-link"
+        aria-haspopup="dialog"
+        onClick={
+          /** Open the chart's current scope. @returns Nothing. */ () => {
+            setAll(false);
+            setOpen(true);
+          }
+        }
+      >
+        Xem bảng số liệu <Icon name="arrow" />
+      </button>
       {open && (
-        <div className="cashflow-table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Ngày</th>
-                <th>Thu trong ngày</th>
-                <th>Chi trong ngày</th>
-                <th>Thu cộng dồn</th>
-                <th>Chi cộng dồn</th>
-              </tr>
-            </thead>
-            <tbody>
-              {days.map(
-                /** Render a report interval. @param day Daily record. @returns Row. */ (
-                  day,
-                ) => (
-                  <tr key={day.from}>
-                    <td>{day.label}</td>
-                    <td>{formatMoney(day.income)}</td>
-                    <td>{formatMoney(day.expense)}</td>
-                    <td>{formatMoney(day.cumulativeIncome)}</td>
-                    <td>{formatMoney(day.cumulativeExpense)}</td>
-                  </tr>
-                ),
-              )}
-            </tbody>
-          </table>
-        </div>
+        <Modal
+          wide
+          title="Dòng tiền theo ngày"
+          onClose={
+            /** Close the current table. @returns Nothing. */ () =>
+              setOpen(false)
+          }
+        >
+          {days !== allDays && (
+            <div
+              className="overview-switch"
+              role="group"
+              aria-label="Phạm vi bảng"
+            >
+              <button
+                type="button"
+                aria-pressed={!all}
+                onClick={
+                  /** Match chart scope. @returns Nothing. */ () =>
+                    setAll(false)
+                }
+              >
+                Chi trong ngân sách
+              </button>
+              <button
+                type="button"
+                aria-pressed={all}
+                onClick={
+                  /** Show all transactions. @returns Nothing. */ () =>
+                    setAll(true)
+                }
+              >
+                Tất cả thu chi
+              </button>
+            </div>
+          )}
+          <div
+            className="pace-ledger pace-data"
+            tabIndex={0}
+            role="region"
+            aria-label="Số liệu theo ngày"
+          >
+            <table
+              aria-label={budgetOnly ? 'Chi trong ngân sách' : 'Tất cả thu chi'}
+            >
+              <thead>
+                <tr>
+                  <th>Ngày</th>
+                  {!budgetOnly && <th>Thu trong ngày</th>}
+                  <th>Chi trong ngày</th>
+                  {!budgetOnly && <th>Thu cộng dồn</th>}
+                  <th>Chi cộng dồn</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(budgetOnly ? days : allDays).map(
+                  /** Render a report interval. @param day Daily record. @returns Row. */ (
+                    day,
+                  ) => (
+                    <tr key={day.from}>
+                      <td>{day.label}</td>
+                      {!budgetOnly && <td>{formatMoney(day.income)}</td>}
+                      <td>{formatMoney(day.expense)}</td>
+                      {!budgetOnly && (
+                        <td>{formatMoney(day.cumulativeIncome)}</td>
+                      )}
+                      <td>{formatMoney(day.cumulativeExpense)}</td>
+                    </tr>
+                  ),
+                )}
+              </tbody>
+            </table>
+          </div>
+        </Modal>
       )}
-    </details>
+    </>
   );
 }
 
@@ -123,6 +179,11 @@ export function SpendingPace({
     pace && pace.future > 0 && pace.remaining > 0 && shortfall === 0;
   const simulating = remaining && canTry && simulation !== null;
   const unreviewedTotal = pendingTotal + unclassifiedTotal;
+  const openQueue = pendingTotal > 0 ? onOpenPending : onOpenUnclassified;
+  const queueLabel =
+    pendingTotal > 0
+      ? pendingCount + ' giao dịch chờ phân loại'
+      : unclassifiedCount + ' giao dịch chưa gắn mục đích';
   const end = formatDate(period.end).slice(0, 5);
   const delta = expense - (pace?.target ?? 0);
   const comparison = delta > 0 ? 'Cao hơn' : delta < 0 ? 'Thấp hơn' : 'Đúng';
@@ -269,6 +330,19 @@ export function SpendingPace({
             ? 'Chưa thiết lập ngân sách cho kỳ này.'
             : formatDate(days[0]!.from) + ' – ' + formatDate(days.at(-1)!.to))}
       </p>
+      {pace && unreviewedTotal > 0 && (
+        <div className="pace-queue" role="note">
+          Chưa tính{' '}
+          {openQueue ? (
+            <button type="button" onClick={openQueue}>
+              {queueLabel}
+              <Icon name="down" />
+            </button>
+          ) : (
+            queueLabel
+          )}
+        </div>
+      )}
       <PacePlot
         key={remaining ? 'remaining' : 'spent'}
         days={plotDays}
@@ -278,40 +352,6 @@ export function SpendingPace({
         today={today}
         simulated={!!simulating}
       />
-      {pace && (pendingTotal > 0 || unclassifiedTotal > 0) && (
-        <div className="pace-reconcile-banner" role="note">
-          <span>
-            {pendingTotal > 0 ? (
-              <>
-                Có <strong>{formatMoney(pendingTotal)}</strong> ({pendingCount}{' '}
-                giao dịch) chờ phân loại, chưa tính vào ngân sách.
-              </>
-            ) : (
-              <>
-                Có <strong>{formatMoney(unclassifiedTotal)}</strong> (
-                {unclassifiedCount} giao dịch) chưa gắn mục đích.
-              </>
-            )}
-          </span>
-          {pendingTotal > 0 && onOpenPending ? (
-            <button
-              type="button"
-              className="pace-reconcile-link"
-              onClick={onOpenPending}
-            >
-              Phân loại ngay →
-            </button>
-          ) : unclassifiedTotal > 0 && onOpenUnclassified ? (
-            <button
-              type="button"
-              className="pace-reconcile-link"
-              onClick={onOpenUnclassified}
-            >
-              Gán mục đích →
-            </button>
-          ) : null}
-        </div>
-      )}
       {pace && simulating && unreviewedTotal > 0 && (
         <p className="pace-reconcile-note">
           Mô phỏng chưa tính {formatMoney(unreviewedTotal)} đang chờ phân loại
@@ -412,7 +452,7 @@ export function SpendingPace({
           )}
         </div>
       )}
-      <DataTable days={days} />
+      <DataTable days={plotDays} allDays={days} />
     </section>
   );
 }

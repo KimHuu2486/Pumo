@@ -21,7 +21,7 @@ export type VisibleAllocationSegment = Omit<AllocationSegment, 'id'> & {
 export const DEFAULT_ALLOCATION_CONFIG: AllocationConfig = {
   order: [],
   hidden: [],
-  groupSmall: false,
+  groupSmall: true,
   threshold: 5,
   metric: 'remaining',
 };
