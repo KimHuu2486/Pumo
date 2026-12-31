@@ -42,6 +42,7 @@ function readLabels(page: Page) {
             id: node.getAttribute('data-strip-label')!,
             text: node.textContent!.trim(),
             hidden: getComputedStyle(node).visibility === 'hidden',
+            top: box.top,
             left: box.left,
             right: box.right,
             rowRight: node.parentElement!.getBoundingClientRect().right,
@@ -91,20 +92,12 @@ test(
               if (label.right > label.rowRight + 0.5)
                 problems.push(`${label.id} leaves the row`);
               const next = shown[index + 1];
-              if (next && label.right > next.left + 0.5)
-                problems.push(`${label.id} covers ${next.id}`);
-            }
-            const legend = await page
-              .locator('.alloc-overflow-list')
-              .allTextContents();
-            for (const label of labels) {
               if (
-                label.hidden &&
-                !legend
-                  .join(' ')
-                  .includes(label.text.replace(/\d.*$/, '').trim())
+                next &&
+                next.top === label.top &&
+                label.right > next.left + 0.5
               )
-                problems.push(`${label.id} hidden but missing from the legend`);
+                problems.push(`${label.id} covers ${next.id}`);
             }
             return problems;
           },
@@ -112,24 +105,16 @@ test(
         )
         .toEqual([]);
     }
-    // The first sliver's label spills past its segment; the second would start elsewhere, so it moves to the legend.
-    await page.setViewportSize({ width: 1080, height: 900 });
-    const food = page.locator('[data-strip-label="purpose:purpose-food"]');
-    await expect(food).toBeVisible();
-    const foodSegment = page.locator(
-      '.alloc-seg[data-seg="purpose:purpose-food"]',
+    await expect(page.locator('[data-strip-label="other"]')).toContainText(
+      'Khác',
     );
-    expect((await food.boundingBox())!.width).toBeGreaterThan(
-      (await foodSegment.boundingBox())!.width,
-    );
+    await page.locator('.alloc-expand').click();
+    await expect(
+      page.locator('[data-strip-label="purpose:purpose-food"]'),
+    ).toBeVisible();
     await expect(
       page.locator('[data-strip-label="purpose:purpose-home"]'),
-    ).toBeHidden();
-    await expect(
-      page
-        .locator('.alloc-overflow-list li')
-        .filter({ hasText: 'Nhà ở & Hóa đơn' }),
-    ).toContainText('5.000₫');
+    ).toBeVisible();
   },
 );
 
