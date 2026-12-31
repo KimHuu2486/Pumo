@@ -4,7 +4,10 @@ import type { JSX } from 'react';
 import { apiMode } from '../../app/data/api-client';
 import { formatMoney } from '../../app/domain/money';
 import type { FinanceCommand } from '../../app/domain/phase2-finance';
-import { getLedgerSummary } from '../../app/domain/phase2-selectors';
+import {
+  getLedgerSummary,
+  isVisibleGoal,
+} from '../../app/domain/phase2-selectors';
 import type { LedgerState } from '../../app/models/index';
 import { preferredScrollBehavior } from '../../app/platform/ui-preferences';
 import { ActionPopover } from '../../components/ActionPopover';
@@ -272,7 +275,7 @@ export function PlanningWorkspace({
                 + Phân bổ ngân sách
               </button>
             </>
-          ) : section === 'goals' ? (
+          ) : section === 'goals' && ledger.goals.some(isVisibleGoal) ? (
             <button
               type="button"
               className="primary"

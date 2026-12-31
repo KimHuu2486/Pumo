@@ -15,7 +15,7 @@ import { PendingQueueModal } from './PendingQueueModal';
 it(
   'distinguishes incoming and outgoing payments of the same amount',
   /** Check both signs in the shared queue. @returns No value. */ () => {
-    const tx = { ...createPhase2Ledger().transactions[0], amount: 17_000 };
+    const tx = { ...createPhase2Ledger().transactions[0]!, amount: 17_000 };
     const host = document.createElement('div');
     document.body.append(host);
     const root = createRoot(host);
@@ -38,8 +38,8 @@ it(
         },
       );
       const amounts = document.querySelectorAll('.pending-queue-amount');
-      expect(amounts[0].textContent).toBe('+' + formatMoney(tx.amount));
-      expect(amounts[1].textContent).toBe('−' + formatMoney(tx.amount));
+      expect(amounts[0]?.textContent).toBe('+' + formatMoney(tx.amount));
+      expect(amounts[1]?.textContent).toBe('−' + formatMoney(tx.amount));
     } finally {
       act(/** Unmount the queue. @returns No value. */ () => root.unmount());
       host.remove();

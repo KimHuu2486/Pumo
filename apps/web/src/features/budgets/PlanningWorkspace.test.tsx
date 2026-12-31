@@ -73,6 +73,33 @@ describe(
       },
     );
 
+    it(
+      'shows just one create button inside the empty goals panel',
+      /** Check the empty goals workspace. @returns No value. */ () => {
+        mockApi.apiMode = false;
+        const ledger = createPhase2Ledger();
+        ledger.goals = [];
+        act(
+          /** Render the empty goals tab. @returns No value. */ () => {
+            root.render(
+              <PlanningWorkspace
+                section="goals"
+                ledger={ledger}
+                dispatch={vi.fn()}
+              />,
+            );
+          },
+        );
+        const buttons = [...host.querySelectorAll('button')].filter(
+          /** Identify creation actions. @param button Button element. @returns Match flag. */ (
+            button,
+          ) => button.textContent?.includes('Tạo mục tiêu'),
+        );
+        expect(buttons).toHaveLength(1);
+        expect(buttons[0]?.closest('.phase2-empty')).toBeTruthy();
+      },
+    );
+
     /** Opens the automatic-plan form through its menu. @returns No value. */
     function openPlan(): void {
       const menu = [...host.querySelectorAll('button')].find(
