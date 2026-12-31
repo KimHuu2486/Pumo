@@ -598,6 +598,23 @@ export function WalletCardGrid({
                     <Icon name={purpose.active ? 'pause' : 'play'} />
                     {purpose.active ? 'Tạm ngưng sử dụng' : 'Kích hoạt lại'}
                   </button>
+                  {!apiMode && (
+                    <>
+                      <hr className="popover-divider" />
+                      <button
+                        type="button"
+                        className="popover-action-item popover-action-danger"
+                        onClick={
+                          /** Handles activation of this control. @returns No value. */ () => {
+                            closeMenu();
+                            onTriggerLifecycle(purpose.id, 'archive');
+                          }
+                        }
+                      >
+                        <Icon name="archive" /> Lưu trữ / Xóa ví
+                      </button>
+                    </>
+                  )}
                   {isUnusedPurposeWallet(ledger, purpose.id) && (
                     <>
                       <hr className="popover-divider" />
