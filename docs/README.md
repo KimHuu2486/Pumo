@@ -6,22 +6,23 @@ Tài liệu kỹ thuật của Pumo xoay quanh 3 bài toán cốt lõi:
 - **Consistency:** commit xuyên module nguyên tử trong một `DbTransaction` và 4 lớp chống race/trùng mà không cần Redis.
 - **Trust:** AI sidecar (`127.0.0.1:8000`) không cầm thông tin đăng nhập database; `.NET 10` kiểm chứng mọi con số và người dùng bấm xác nhận trước khi ghi sổ.
 
-[Thử API trên Pumo Lab](https://lab.pumo.uk) · [Hướng dẫn chạy Lab](guides/lab.md) · [Hợp đồng HTTP](guides/api-contract-guide.md)
+[Thử API trên Pumo Lab](https://lab.pumo.uk) · [Hướng dẫn chạy Lab](guides/testing-guide.md) · [Hợp đồng HTTP](guides/api-contract-guide.md)
 
 ## Lộ trình đọc theo tác vụ
 
-| Bạn muốn làm gì?                                   | Đọc theo thứ tự                                                                                   |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| Hiểu toàn cảnh hệ thống                            | [README gốc](../README.md) → [Kiến trúc & vận hành](guides/architecture-guide.md)                 |
-| Hiểu chống trùng, khóa, worker và sync/async       | [Concurrency, Chống trùng & Đồng bộ/Bất đồng bộ](guides/concurrency-and-execution.md)             |
-| Tra ranh giới và bảng của từng module              | [Tham chiếu 6 module](guides/modules-reference.md) → [Hợp đồng API](guides/api-contract-guide.md) |
-| Tìm hiểu trợ lý Pumi & Bot Telegram/Zalo           | [Kiến trúc & vận hành Pumi Agent](guides/pumi-agent-guide.md)                                     |
-| Chạy kiểm thử API / E2E / live                     | [Hướng dẫn kiểm thử](guides/testing-guide.md)                                                     |
-| Đọc hồ sơ yêu cầu, thiết kế và minh chứng học phần | [Ma trận truy vết](traceability/requirements-traceability-matrix.md) → các thư mục `template0..3` |
+| Bạn muốn làm gì?                                   | Đọc theo thứ tự                                                                                                          |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Onboarding nhanh cho AI agent / dev mới (60 giây)  | [AGENTS.md](../AGENTS.md) (bản đồ mã nguồn, bẫy CI và định tuyến tài liệu)                                               |
+| Hiểu toàn cảnh hệ thống                            | [README gốc](../README.md) → [Kiến trúc & vận hành](guides/architecture-guide.md)                                        |
+| Hiểu chống trùng, khóa, worker và sync/async       | [Kiến trúc, 6 module & Concurrency](guides/architecture-guide.md) (Mục 4.4)                                              |
+| Tra ranh giới và bảng của từng module              | [Kiến trúc, 6 module & Concurrency](guides/architecture-guide.md) (Mục 2) → [Hợp đồng API](guides/api-contract-guide.md) |
+| Tìm hiểu trợ lý Pumi & Bot Telegram/Zalo           | [Kiến trúc & vận hành Pumi Agent](guides/pumi-agent-guide.md)                                                            |
+| Chạy kiểm thử API / E2E / live                     | [Hướng dẫn kiểm thử](guides/testing-guide.md)                                                                            |
+| Đọc hồ sơ yêu cầu, thiết kế và minh chứng học phần | [Ma trận truy vết](traceability/requirements-traceability-matrix.md) → các thư mục `template0..3`                        |
 
 ## 12 câu hỏi kiểm chứng
 
-Sau khi đọc xong [Kiến trúc & vận hành](guides/architecture-guide.md) và [Concurrency, Chống trùng & Đồng bộ/Bất đồng bộ](guides/concurrency-and-execution.md), bạn có thể tự trả lời các câu hỏi sau mà không cần hỏi team:
+Sau khi đọc xong [Kiến trúc, 6 module & Concurrency](guides/architecture-guide.md), bạn có thể tự trả lời các câu hỏi sau mà không cần hỏi team:
 
 1. Vì sao 6 module có schema riêng nhưng vẫn commit nguyên tử trong một lần ghi?
 2. Vì sao không được tự `SELECT` bảng của module khác?
@@ -38,14 +39,11 @@ Sau khi đọc xong [Kiến trúc & vận hành](guides/architecture-guide.md) v
 
 ## Engineering Handbook
 
-- [Kiến trúc và vận hành hệ thống](guides/architecture-guide.md)
-- [Concurrency, Chống trùng & Đồng bộ/Bất đồng bộ](guides/concurrency-and-execution.md)
-- [Tham chiếu 6 module, Web và Pumi Agent](guides/modules-reference.md)
-- [Hợp đồng dữ liệu Frontend ↔ Backend](guides/api-contract-guide.md)
-- [Hướng dẫn kiến trúc và vận hành Pumi Agent](guides/pumi-agent-guide.md)
-- [Hướng dẫn kiểm thử](guides/testing-guide.md)
-- [Thử API trong Pumo Lab](guides/lab.md)
-- [Hướng dẫn đóng gói và nộp bài](guides/submission-guide.md)
+- [Kiến trúc, 6 module & Concurrency](guides/architecture-guide.md) — toàn cảnh `.NET 10`, ranh giới 6 module, 4 lớp chống race/trùng, 9 Advisory Locks, worker đa replica và CI/CD.
+- [Hợp đồng dữ liệu Frontend ↔ Backend](guides/api-contract-guide.md) — tệp tra cứu lớn (~84 KB): tìm theo heading/endpoint hoặc `core-contracts.json`.
+- [Hướng dẫn kiến trúc và vận hành Pumi Agent](guides/pumi-agent-guide.md) — 16 công cụ allowlist, `PumiFactSheet` và Bot Telegram / Zalo.
+- [Hướng dẫn kiểm thử & Pumo Lab](guides/testing-guide.md) — chiến lược L1–L4, Playwright CI và sandbox tương tác `lab.pumo.uk`.
+- [Hướng dẫn đóng gói và nộp bài](guides/submission-guide.md) — quy trình xuất báo cáo và đóng gói hồ sơ học phần.
 
 ## Hồ sơ học phần & kiểm toán
 
@@ -59,6 +57,8 @@ flowchart LR
 ```
 
 - [Project Proposal](template0-proposal/README.md) · [Requirements Analysis](template1-analysis/README.md) · [Software Design](template2-design/README.md) · [Software Testing](template3-testing/README.md)
-- [Traceability](traceability/README.md) · [AI Usage](ai-logs/README.md) · [Kiểm tra UI và UX](ui-audit/README.md) (22 phát hiện kèm ảnh) · [Phạm vi kiểm tra tài liệu](audit.md)
+- [Traceability](traceability/README.md) · [AI Usage](ai-logs/README.md)
 
 Các số liệu có ngày trong báo cáo học phần và AI log phản ánh thời điểm thực hiện.
+
+> Nhóm `template0..3`, `traceability` và `ai-logs` là hồ sơ học phần lịch sử (~2,9 MB); bỏ qua khi làm tác vụ kỹ thuật thông thường trừ khi được yêu cầu trực tiếp.

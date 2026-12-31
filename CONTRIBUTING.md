@@ -1,6 +1,6 @@
 # Đóng góp
 
-Đọc [handbook](docs/guides/README.md) và [README](README.md) trước khi sửa. Quy trình chung: Issue → branch → thay đổi → kiểm tra → commit → PR → review/merge.
+Đọc [AGENTS.md](AGENTS.md) (nguồn quy tắc duy nhất cho cả dev và AI agent), [bản đồ tri thức](docs/README.md) và [README](README.md) trước khi sửa. Quy trình chung: Issue → branch → thay đổi → kiểm tra → commit → PR → review/merge.
 
 1. Tạo hoặc nhận Issue, xác định phạm vi và tiêu chí nghiệm thu; dùng template bug, feature hoặc documentation phù hợp.
 2. Tạo branch công việc từ `main` (bảo toàn thay đổi đang làm).
@@ -31,5 +31,6 @@
 
 ## Sử dụng AI
 
+- Tuân thủ [AGENTS.md](AGENTS.md) (bản đồ mã nguồn, bất biến kiến trúc, bẫy CI và cổng kiểm chứng bắt buộc).
 - Khai báo trung thực AI hỗ trợ phân tích, thiết kế, code, test và tài liệu trong AI Log cá nhân tại `docs/ai-logs/`.
 - Mỗi thành viên chịu trách nhiệm hiểu, giải thích, kiểm chứng và hiệu chỉnh sản phẩm của mình. Giữ nguyên tài liệu nguồn trên nhánh `archive/course-references`. Không tự điền Git identity hoặc tỷ lệ đóng góp cho thành viên khác.

@@ -13,7 +13,7 @@
     <a href="https://mod.pumo.uk">Mod Portal</a> ·
     <a href="https://lab.pumo.uk">Pumo Lab</a> ·
     <a href="https://staging.pumo.uk">Staging</a> ·
-    <a href="https://github.com/KimHuu2486/Pumo/releases/tag/v1.4.0">Release v1.4.0</a> ·
+    <a href="https://github.com/KimHuu2486/Pumo/releases/tag/v1.5.0">Release v1.5.0</a> ·
     <a href="AGENTS.md">AGENTS.md</a>
   </p>
   <p>
@@ -42,7 +42,7 @@ flowchart LR
   B --> U
 ```
 
-[Mở Pumo Lab](https://lab.pumo.uk) ([hướng dẫn](docs/guides/lab.md)) · [Bản đồ tri thức](docs/README.md) · [Hợp đồng HTTP](docs/guides/api-contract-guide.md)
+[Mở Pumo Lab](https://lab.pumo.uk) ([hướng dẫn](docs/guides/testing-guide.md)) · [Bản đồ tri thức](docs/README.md) · [Hợp đồng HTTP](docs/guides/api-contract-guide.md)
 
 ## 2. Kiến trúc & 5 cam kết thiết kế
 
@@ -54,7 +54,7 @@ flowchart LR
 - **Chống trùng rõ ràng:** `RequestId` + composite/partial unique index trên 12 ranh giới thực tế (Ledger, Planning, Pumi, SePay, Telegram, Zalo, Recurring, ModAlert).
 - **AI Zero-Trust:** sidecar Python (`127.0.0.1:8000`) không cầm mật khẩu DB; `.NET 10` kiểm chứng mọi con số VND qua 16 tool allowlist và mọi thao tác ghi đều chờ người dùng xác nhận.
 
-Xem chi tiết tại [Kiến trúc & vận hành](docs/guides/architecture-guide.md) và [Concurrency, Chống trùng & Đồng bộ/Bất đồng bộ](docs/guides/concurrency-and-execution.md).
+Xem chi tiết tại [Kiến trúc, 6 module & Concurrency](docs/guides/architecture-guide.md).
 
 ## 3. Môi trường live & chạy local
 
@@ -63,7 +63,7 @@ Xem chi tiết tại [Kiến trúc & vận hành](docs/guides/architecture-guide
 | **Landing**    | [`about.pumo.uk`](https://about.pumo.uk)     | Giới thiệu sản phẩm                         |
 | **Production** | [`pumo.uk`](https://pumo.uk)                 | Ứng dụng chính thức                         |
 | **Mod Portal** | [`mod.pumo.uk`](https://mod.pumo.uk)         | Cổng quản trị và kiểm duyệt                 |
-| **Pumo Lab**   | [`lab.pumo.uk`](https://lab.pumo.uk)         | Sandbox tương tác 117 API & sơ đồ kiến trúc |
+| **Pumo Lab**   | [`lab.pumo.uk`](https://lab.pumo.uk)         | Sandbox tương tác 137 API & sơ đồ kiến trúc |
 | **Staging**    | [`staging.pumo.uk`](https://staging.pumo.uk) | Môi trường kiểm thử nội bộ                  |
 | **API**        | `https://api.pumo.uk`                        | Backend API (kèm Pumi Agent nội bộ)         |
 
@@ -82,17 +82,15 @@ Mở `http://127.0.0.1:5173/Pumo/` (tài khoản sandbox: `kimhuu@example.com` /
 
 ## 4. Đọc sâu trong `docs/`
 
-| Tài liệu                                                                                          | Nội dung                                                               |
-| ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| [Bản đồ tri thức](docs/README.md)                                                                 | Lộ trình đọc theo tác vụ, 12 câu hỏi kiểm chứng và hồ sơ học phần.     |
-| [Kiến trúc & vận hành](docs/guides/architecture-guide.md)                                         | Tổng thể `.NET 10`, CI/CD, vòng đời HTTP, SePay, Brevo và Pumi.        |
-| [Concurrency & Execution](docs/guides/concurrency-and-execution.md)                               | 4 lớp chống race/trùng, 9 Advisory Locks, `SKIP LOCKED` và sync/async. |
-| [Tham chiếu 6 module](docs/guides/modules-reference.md)                                           | Ranh giới dữ liệu, bất biến, contracts và endpoint từng module.        |
-| [Pumi Agent Guide](docs/guides/pumi-agent-guide.md)                                               | 16 allowlist tools, `PumiFactSheet`, Telegram & Zalo Bot.              |
-| [Hợp đồng HTTP](docs/guides/api-contract-guide.md)                                                | API contract Frontend ↔ Backend, mã lỗi, retry và xác thực.            |
-| [Hướng dẫn kiểm thử](docs/guides/testing-guide.md)                                                | Unit, PostgreSQL integration, Playwright E2E và đánh giá Pumi.         |
-| [AGENTS.md](AGENTS.md) · [CONTRIBUTING.md](CONTRIBUTING.md)                                       | Quy ước làm việc cho AI agents, branch/PR và quy tắc kiểm tra.         |
-| [Course References](https://github.com/KimHuu2486/Pumo/tree/archive/course-references/references) | Đề bài và tài liệu tham khảo môn học (nhánh lưu trữ riêng).            |
+| Tài liệu                                                                                          | Nội dung                                                                          |
+| ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| [Bản đồ tri thức](docs/README.md)                                                                 | Lộ trình đọc theo tác vụ, 12 câu hỏi kiểm chứng và hồ sơ học phần.                |
+| [Kiến trúc, 6 module & Concurrency](docs/guides/architecture-guide.md)                            | Tổng thể `.NET 10`, ranh giới 6 module, 9 Advisory Locks, `SKIP LOCKED` và CI/CD. |
+| [Pumi Agent Guide](docs/guides/pumi-agent-guide.md)                                               | 16 allowlist tools, `PumiFactSheet`, Telegram & Zalo Bot.                         |
+| [Hợp đồng HTTP](docs/guides/api-contract-guide.md)                                                | API contract Frontend ↔ Backend, mã lỗi, retry và xác thực.                       |
+| [Hướng dẫn kiểm thử](docs/guides/testing-guide.md)                                                | Unit, PostgreSQL integration, Playwright E2E và đánh giá Pumi.                    |
+| [AGENTS.md](AGENTS.md) · [CONTRIBUTING.md](CONTRIBUTING.md)                                       | Quy ước làm việc cho AI agents, branch/PR và quy tắc kiểm tra.                    |
+| [Course References](https://github.com/KimHuu2486/Pumo/tree/archive/course-references/references) | Đề bài và tài liệu tham khảo môn học (nhánh lưu trữ riêng).                       |
 
 <details>
 <summary><strong>Biến môi trường cấu hình</strong></summary>

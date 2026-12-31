@@ -13,7 +13,7 @@
     <a href="https://mod.pumo.uk">Mod Portal</a> ·
     <a href="https://lab.pumo.uk">Pumo Lab</a> ·
     <a href="https://staging.pumo.uk">Staging</a> ·
-    <a href="https://github.com/KimHuu2486/Pumo/releases/tag/v1.4.0">Release v1.4.0</a> ·
+    <a href="https://github.com/KimHuu2486/Pumo/releases/tag/v1.5.0">Release v1.5.0</a> ·
     <a href="../AGENTS.md">AGENTS.md</a>
   </p>
   <p>
@@ -42,7 +42,7 @@ flowchart LR
   B --> U
 ```
 
-[Open Pumo Lab](https://lab.pumo.uk) ([guide](../docs/guides/lab.md)) · [Knowledge map (VI)](../docs/README.md) · [HTTP contracts (VI)](../docs/guides/api-contract-guide.md)
+[Open Pumo Lab](https://lab.pumo.uk) ([guide (VI)](../docs/guides/testing-guide.md)) · [Knowledge map (VI)](../docs/README.md) · [HTTP contracts (VI)](../docs/guides/api-contract-guide.md)
 
 ## 2. Architecture & five design guarantees
 
@@ -54,7 +54,7 @@ flowchart LR
 - **Explicit idempotency:** `RequestId` plus composite and partial unique indexes across 12 boundaries (Ledger, Planning, Pumi, SePay, Telegram, Zalo, Recurring, ModAlert).
 - **Zero-trust AI:** the Python sidecar (`127.0.0.1:8000`) holds zero DB credentials; `.NET 10` verifies every VND figure across 16 allowlisted tools and waits for user confirmation before writing.
 
-See [Architecture guide (VI)](../docs/guides/architecture-guide.md) and [Concurrency & execution (VI)](../docs/guides/concurrency-and-execution.md) for full diagrams and SQL evidence.
+See [Architecture, modules & concurrency (VI)](../docs/guides/architecture-guide.md) for full diagrams and SQL evidence.
 
 ## 3. Environments & local development
 
@@ -72,7 +72,7 @@ Open [the local app](http://127.0.0.1:5173/Pumo/). The default sandbox stores da
 
 ## 4. Further reading
 
-[Knowledge map (VI)](../docs/README.md) · [Developer handbook (VI)](../docs/guides/README.md) · [Concurrency & execution (VI)](../docs/guides/concurrency-and-execution.md) · [Modules reference (VI)](../docs/guides/modules-reference.md) · [Pumi Agent guide (VI)](../docs/guides/pumi-agent-guide.md) · [Contributing](../CONTRIBUTING.md) · [Course references](https://github.com/KimHuu2486/Pumo/tree/archive/course-references/references)
+[Knowledge map (VI)](../docs/README.md) · [Architecture, modules & concurrency (VI)](../docs/guides/architecture-guide.md) · [Pumi Agent guide (VI)](../docs/guides/pumi-agent-guide.md) · [Contributing](../CONTRIBUTING.md) · [Course references](https://github.com/KimHuu2486/Pumo/tree/archive/course-references/references)
 
 <details>
 <summary>Configuration</summary>
