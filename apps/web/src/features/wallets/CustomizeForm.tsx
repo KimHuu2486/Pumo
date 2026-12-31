@@ -13,12 +13,18 @@ import type { Wallet, WorkflowProps } from './wallet-types';
  */
 export function CustomizeForm({
   wallet,
+  pending,
   onSave,
   onClose,
-}: WorkflowProps & { wallet: Wallet }): JSX.Element {
+}: Pick<WorkflowProps, 'onSave' | 'onClose'> & {
+  wallet: Wallet;
+  pending: boolean;
+}): JSX.Element {
   const [color, setColor] = useState(wallet.color);
   const [icon, setIcon] = useState(wallet.icon);
   const [error, setError] = useState('');
+  const changed =
+    color.toLowerCase() !== wallet.color.toLowerCase() || icon !== wallet.icon;
 
   /** Handles change for the current view.
    * @param event Event dispatched by the current control.
@@ -42,6 +48,8 @@ export function CustomizeForm({
    */
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
+    if (pending || !changed) return;
+    setError('');
     try {
       await onSave({
         type: 'customizeWallet',
@@ -64,7 +72,7 @@ export function CustomizeForm({
 
   return (
     <form className="phase2-form" onSubmit={submit}>
-      <div className="phase2-fields">
+      <div className="phase2-fields" inert={pending}>
         <Field label="Màu nhận diện" id="wallet-color">
           <ColorSwatchRow id="wallet-color" value={color} onSelect={setColor} />
         </Field>
@@ -85,7 +93,12 @@ export function CustomizeForm({
       <div className="wallet-customization-preview">
         <div className="wallet-preview-heading">
           <p className="caption">Xem trước thẻ ví</p>
-          <button type="button" className="text-action" onClick={reset}>
+          <button
+            type="button"
+            className="text-action"
+            onClick={reset}
+            disabled={pending}
+          >
             Mặc định
           </button>
         </div>
@@ -108,11 +121,20 @@ export function CustomizeForm({
         </p>
       )}
       <div className="dialog-actions">
-        <button type="button" className="secondary" onClick={onClose}>
+        <button
+          type="button"
+          className="secondary"
+          onClick={onClose}
+          disabled={pending}
+        >
           Hủy
         </button>
-        <button type="submit" className="primary">
-          Xem trước thay đổi
+        <button
+          type="submit"
+          className="primary"
+          disabled={pending || !changed}
+        >
+          {pending ? 'Đang lưu…' : 'Lưu giao diện'}
         </button>
       </div>
     </form>

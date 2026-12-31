@@ -192,7 +192,7 @@ test(
 for (const walletName of ['Tiền mặt', 'Ăn uống']) {
   test(
     `customization preview matches the saved ${walletName} surface and cancel preserves it`,
-    /** Verify live color/icon preview, cancellation and the confirmed appearance on the same wallet. @param context Isolated browser fixture. @returns Matched preview and saved surface, with no monetary change. */ async ({
+    /** Verify live color/icon preview, cancellation and the saved appearance on the same wallet. @param context Isolated browser fixture. @returns Matched preview and saved surface, with no monetary change. */ async ({
       page,
     }) => {
       const isSource = walletName === 'Tiền mặt';
@@ -210,6 +210,9 @@ for (const walletName of ['Tiền mặt', 'Ăn uống']) {
       });
       await expect(preview).toBeVisible();
       const initial = await preview.evaluate(appearance);
+      await expect(
+        page.getByRole('button', { name: 'Lưu giao diện' }),
+      ).toBeDisabled();
       await page.getByLabel('Màu nhận diện', { exact: true }).fill('#c02030');
       await page.getByLabel('Biểu tượng', { exact: true }).selectOption('bank');
       const changed = await preview.evaluate(appearance);
@@ -228,9 +231,9 @@ for (const walletName of ['Tiền mặt', 'Ăn uống']) {
       await page.getByLabel('Màu nhận diện', { exact: true }).fill('#c02030');
       await page.getByLabel('Biểu tượng', { exact: true }).selectOption('bank');
       await page
-        .getByRole('button', { name: 'Xem trước thay đổi', exact: true })
+        .getByRole('button', { name: 'Lưu giao diện', exact: true })
         .click();
-      await confirmPreview(page);
+      await expect(page.getByRole('dialog')).toHaveCount(0);
       await page.reload();
       expect(await wallet.evaluate(appearance)).toEqual(changed);
       const after = JSON.parse(await serializedLedger(page));

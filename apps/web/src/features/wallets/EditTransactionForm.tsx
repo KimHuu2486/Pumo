@@ -206,7 +206,7 @@ export function EditTransactionForm({
       </Field>
       <TransactionFormFooter
         error={error}
-        submitLabel="Xem trước sửa giao dịch"
+        submitLabel="Kiểm tra giao dịch"
         onCancel={onClose}
       />
     </form>

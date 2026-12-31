@@ -9,6 +9,7 @@ interface ModalProps {
   onClose: () => void;
   wide?: boolean;
   protectDraft?: boolean;
+  dismissDisabled?: boolean;
   variant?: 'center' | 'drawer';
 }
 
@@ -21,6 +22,7 @@ export function Modal({
   children,
   onClose,
   protectDraft = false,
+  dismissDisabled = false,
   wide = false,
   variant = 'center',
 }: ModalProps): JSX.Element {
@@ -61,6 +63,10 @@ export function Modal({
   }
 
   const handleDismiss = useEffectEvent(onClose);
+  const isDismissDisabled = useEffectEvent(
+    /** Read latest dismiss lock inside native dialog listeners. @returns Whether close is blocked. */ (): boolean =>
+      dismissDisabled,
+  );
 
   /** Run the exit animation (or close immediately under reduced motion) before closing the dialog and notifying the parent.
    * @param dialog Open HTMLDialogElement instance.
@@ -115,7 +121,8 @@ export function Modal({
     /** Trigger animated close from effect event listeners. @param dialog Dialog element. @returns Nothing. */ (
       dialog: HTMLDialogElement,
     ): void => {
-      if (!needsConfirmation(dialog)) runAnimatedClose(dialog, handleDismiss);
+      if (!dismissDisabled && !needsConfirmation(dialog))
+        runAnimatedClose(dialog, handleDismiss);
     },
   );
 
@@ -146,6 +153,12 @@ export function Modal({
       /** Notify parent when the native dialog closes without going through animatedClose. @returns Nothing. */
       function handleNativeClose(): void {
         if (!dialog || dialog.open || dismissedRef.current) {
+          return;
+        }
+        if (isDismissDisabled()) {
+          if (typeof dialog.showModal === 'function') {
+            dialog.showModal();
+          }
           return;
         }
         dismissedRef.current = true;
@@ -203,6 +216,7 @@ export function Modal({
 
   /** Handle explicit close button click with exit animation. @returns Nothing. */
   function requestClose(): void {
+    if (dismissDisabled) return;
     const dialog = dialogRef.current;
     if (dialog) {
       if (!needsConfirmation(dialog)) runAnimatedClose(dialog, onClose);
@@ -234,6 +248,7 @@ export function Modal({
             type="button"
             className="icon-button dialog-close"
             aria-label="Đóng"
+            disabled={dismissDisabled}
             onClick={requestClose}
           >
             ×

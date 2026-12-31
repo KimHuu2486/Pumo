@@ -15,7 +15,7 @@ import { ClassificationForm } from './ClassificationForm';
 import { EditTransactionForm } from './EditTransactionForm';
 import { ImpactPreview } from './ImpactPreview';
 import { TransactionDetails } from './TransactionDetails';
-import { failureMessage } from './wallet-helpers';
+import { failureMessage, reviewTitle } from './wallet-helpers';
 
 export interface TransactionQuickModalProps {
   ledger: LedgerState;
@@ -150,12 +150,9 @@ export function TransactionQuickModal({
   if (review) {
     return (
       <Modal
-        title={
-          review.type === 'deleteTransferSources'
-            ? 'Xác nhận xóa khoản chuyển'
-            : 'Xem trước thay đổi'
-        }
+        title={reviewTitle(review)}
         onClose={close}
+        dismissDisabled={pending}
       >
         {previewNext && (
           <ImpactPreview before={ledger} after={previewNext} command={review} />

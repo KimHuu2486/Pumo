@@ -1,6 +1,9 @@
 /** Purpose: Provide pure formatting, query parsing and provider mapping helpers for wallet workflows. */
 import type { ApiXePayAccountDto } from '../../app/adapters/http/ledger-api';
-import { getManualTransferPair } from '../../app/domain/phase2-finance';
+import {
+  getManualTransferPair,
+  type FinanceCommand,
+} from '../../app/domain/phase2-finance';
 import type {
   FinancialSnapshot as PrototypeState,
   LedgerSource,
@@ -63,6 +66,48 @@ export function dialogTitle(dialog: Dialog): string {
   if (dialog.kind === 'transaction') return 'Chi tiết & chỉnh sửa giao dịch';
   if (dialog.kind === 'classify') return 'Phân loại giao dịch đồng bộ';
   return dialog.kind === 'income' ? 'Ghi khoản thu' : 'Ghi khoản chi';
+}
+
+/** Name the action being reviewed in both wallet and quick transaction dialogs.
+ * @param command Pending wallet or transaction change.
+ * @returns Confirmation dialog heading.
+ */
+export function reviewTitle(command: FinanceCommand): string {
+  switch (command.type) {
+    case 'recordIncome':
+      return 'Xác nhận khoản thu';
+    case 'recordExpense':
+      return 'Xác nhận khoản chi';
+    case 'updateTransaction':
+      return 'Xác nhận sửa giao dịch';
+    case 'deleteTransaction':
+      return 'Xác nhận xóa giao dịch';
+    case 'transferSources':
+      return 'Xác nhận chuyển tiền';
+    case 'deleteTransferSources':
+      return 'Xác nhận xóa khoản chuyển';
+    case 'classifyTransaction':
+      return 'Xác nhận phân loại giao dịch';
+    case 'pairLinkedManual':
+    case 'pairLinkedTransactions':
+      return 'Xác nhận ghép giao dịch';
+    case 'archiveWallet':
+      return 'Xác nhận lưu trữ ví';
+    case 'restoreWallet':
+      return 'Xác nhận khôi phục ví';
+    case 'updatePurpose':
+      return command.active === false
+        ? 'Tạm ngưng ví mục đích'
+        : command.active === true
+          ? 'Kích hoạt lại ví mục đích'
+          : 'Xác nhận cập nhật ví mục đích';
+    case 'linkSource':
+      return 'Xác nhận liên kết ví';
+    case 'unlinkSource':
+      return 'Xác nhận ngắt liên kết ví';
+    default:
+      return 'Kiểm tra thông tin';
+  }
 }
 
 /** Maps a bank provider account snapshot into a wallet link option.

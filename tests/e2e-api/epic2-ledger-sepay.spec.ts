@@ -18,6 +18,77 @@ import {
 } from './helpers';
 
 test(
+  'wallet appearance saves directly and keeps edits after a failed request',
+  /** Retry a failed color and icon update without changing the balance. @param fixtures Browser fixture. @returns Completion after verifying persistence. */ async ({
+    page,
+  }) => {
+    await startEmptyLedger(page);
+    const wallet = await createLedgerWallet(page, 'Ví du lịch', 500000);
+    await page.goto('#/wallets/sources');
+    await page
+      .getByRole('button', { name: 'Đổi biểu tượng & màu sắc' })
+      .click();
+    const dialog = page.getByRole('dialog', { name: 'Tùy chỉnh giao diện ví' });
+    const save = dialog.getByRole('button', { name: 'Lưu giao diện' });
+    await expect(save).toBeDisabled();
+    const color = dialog.getByLabel('Màu nhận diện', { exact: true });
+    const icon = dialog.getByLabel('Biểu tượng', { exact: true });
+    await color.fill('#123456');
+    await icon.selectOption('travel');
+    let release!: () => void;
+    const pending = new Promise<void>(
+      /** Keep the first request in flight while testing dismissal. @param resolve Resume the request. @returns Nothing. */ (
+        resolve,
+      ) => {
+        release = resolve;
+      },
+    );
+    await page.route(
+      `**/ledger/source-wallets/${wallet.id}`,
+      /** Reject the first save to exercise retry. @param route Mocked wallet endpoint. @returns Failed response. */ async (
+        route,
+      ) => {
+        await pending;
+        await route.fulfill({
+          status: 400,
+          json: { title: 'Chưa lưu được giao diện.' },
+        });
+      },
+      { times: 1 },
+    );
+    await save.click();
+    try {
+      await expect(
+        dialog.getByRole('button', { name: 'Đang lưu…' }),
+      ).toBeDisabled();
+      await expect(
+        dialog.getByRole('button', { name: 'Đóng', exact: true }),
+      ).toBeDisabled();
+      await page.keyboard.press('Escape');
+      await page.mouse.click(5, 5);
+      await expect(dialog).toBeVisible();
+    } finally {
+      release();
+    }
+    await expect(dialog.getByRole('alert')).toBeVisible();
+    await expect(color).toHaveValue('#123456');
+    await expect(icon).toHaveValue('travel');
+    await save.click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    const [updated] = await ledgerApi<LedgerTestWallet[]>(
+      page,
+      'ledger/source-wallets',
+    );
+    expect(updated).toMatchObject({
+      id: wallet.id,
+      balanceVnd: 500000,
+      color: '#123456',
+      icon: 'travel',
+    });
+  },
+);
+
+test(
   'TC-034–TC-042 tạo, sửa, lưu trữ và khôi phục ví nguồn trong 30 ngày',
   /** Verifies source persistence and history preservation through lifecycle UI. @param fixtures Browser fixture. @returns Completion of lifecycle assertions. */ async ({
     page,
@@ -469,7 +540,10 @@ test(
       .selectOption(`purpose:${newPurpose.id}`);
     await page.getByLabel('Số tiền', { exact: true }).fill('120000');
     await page.getByLabel('Ghi chú', { exact: true }).fill('Sách đã sửa');
-    await page.getByRole('button', { name: 'Xem trước sửa giao dịch' }).click();
+    await page.getByRole('button', { name: 'Kiểm tra giao dịch' }).click();
+    await expect(
+      page.getByRole('dialog', { name: 'Xác nhận sửa giao dịch' }),
+    ).toBeVisible();
     await page.getByRole('button', { name: 'Xác nhận thay đổi' }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     expect(
