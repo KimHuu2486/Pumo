@@ -306,12 +306,13 @@ Mở `http://127.0.0.1:5173/Pumo/` (tài khoản sandbox: `kimhuu@example.com` /
 
 ## 8. Tài liệu chuyên sâu
 
-| Tài liệu                                                                                          | Nội dung                                                       |
-| ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| [Developer Guides](docs/guides/README.md)                                                         | Hướng dẫn kiến trúc, module, hợp đồng API, Pumi Agent và test. |
-| [AGENTS.md](AGENTS.md)                                                                            | Ngữ cảnh dự án và quy ước bắt buộc cho AI coding agents.       |
-| [CONTRIBUTING.md](CONTRIBUTING.md)                                                                | Quy trình tạo nhánh, mở PR và kiểm tra trước khi merge.        |
-| [Course References](https://github.com/KimHuu2486/Pumo/tree/archive/course-references/references) | Đề bài và tài liệu tham khảo môn học trên nhánh lưu trữ riêng. |
+| Tài liệu                                                                                          | Nội dung                                                               |
+| ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| [Developer Guides](docs/guides/README.md)                                                         | Hướng dẫn kiến trúc, concurrency, module, hợp đồng API và test.        |
+| [Concurrency & Execution](docs/guides/concurrency-and-execution.md)                               | 4 lớp chống race/trùng, 9 Advisory Locks, `SKIP LOCKED` và sync/async. |
+| [AGENTS.md](AGENTS.md)                                                                            | Ngữ cảnh dự án và quy ước bắt buộc cho AI coding agents.               |
+| [CONTRIBUTING.md](CONTRIBUTING.md)                                                                | Quy trình tạo nhánh, mở PR và kiểm tra trước khi merge.                |
+| [Course References](https://github.com/KimHuu2486/Pumo/tree/archive/course-references/references) | Đề bài và tài liệu tham khảo môn học trên nhánh lưu trữ riêng.         |
 
 <details>
 <summary><strong>Biến môi trường cấu hình</strong></summary>

@@ -6,6 +6,8 @@
 
 ## 1. Bức tranh toàn cảnh & Điều phối hệ thống (`apphost.cs` & `apps/Startup/*`)
 
+![Kiến trúc tổng thể hệ thống Pumo](../assets/pumo-architecture.png)
+
 Aspire chạy web, API và PostgreSQL 18 (hoặc bỏ qua container PostgreSQL cục bộ khi có `ConnectionStrings__Pumo` trỏ tới Cloud DB như Supabase). Web mặc định chạy sandbox trong trình duyệt; khi bật `VITE_PUMO_API_MODE=true`, Vite chuyển tiếp request `/api` đến API. Khi khởi động (`apps/Program.cs` + `apps/Startup/DatabaseStartupExtensions.cs`), `EnsurePumoAdvisoryLockSafety` kiểm tra fail-fast yêu cầu phải có kết nối trực tiếp không qua pool (`ConnectionStrings:PumoDirect`) khi `ConnectionStrings:Pumo` trỏ vào transaction pooler cổng `6543` hoặc `pgbouncer=true` (áp dụng cho cả `Database:MigrateOnStartup=true` lẫn các `LeaderPeriodicWorker` ngoài Development). Nếu bật `Database:MigrateOnStartup=true`, `ApplyPumoMigrationsAsync` áp dụng EF Core migration cho cả 6 schema trên cùng một kết nối trực tiếp `PumoDirect` dưới khóa phiên `PostgresWorkerLeaderLock` (`AdvisoryLockNamespaces.StartupMigration`), sau đó `EnsureBootstrapModeratorAsync` khởi tạo idempotent tài khoản `Mod` nếu cấu hình `Mod:BootstrapEmail` và `Mod:BootstrapPassword`.
 
 ```mermaid
@@ -119,6 +121,8 @@ Toàn bộ API được xây dựng bằng **ASP.NET Core Minimal APIs**. Các r
 
 ### 4.1. Giao tiếp ĐỒNG BỘ giữa các Module (Direct Facade qua `.Contracts`)
 
+![Giao tiếp xuyên module chỉ qua Contracts, cấm truy vấn chéo schema](../assets/pumo-module-contracts.png)
+
 Khi Module A **cần dữ liệu ngay lập tức** hoặc **cần thực thi một hành động bắt buộc thành công ngay trong luồng hiện tại** ở Module B, nó gọi qua interface đặt trong `<ModuleB>.Contracts`:
 
 - **Đọc dữ liệu (Query Facades):**
@@ -141,6 +145,8 @@ Khi Module A **cần dữ liệu ngay lập tức** hoặc **cần thực thi m�
 
 ### 4.2. Giao tiếp qua Sự kiện trong cùng tiến trình (`InProcessIntegrationEventBus`)
 
+![Lan truyền sự kiện pre-commit và gom trùng FinancialStateChangedEvent](../assets/pumo-event-cascade.png)
+
 Khi một thay đổi ở Module A kéo theo nhiều hệ quả phụ ở các module khác (mà Module A không cần biết ai đang lắng nghe), Module A chỉ cần gọi `_eventBus.Publish(new SomeEvent(...))`.
 
 _(Lưu ý: Hệ thống **không dùng Message Queue ngoài** và **không cần Outbox** ở tầng này vì mọi Event đều được xếp vào `Queue` trong RAM và chạy ngay **trong cùng 1 Database Transaction** trước khi commit — nếu có lỗi sẽ rollback toàn bộ)._
@@ -157,6 +163,10 @@ Bảng toàn bộ **Integration Events** hiện có trong hệ thống:
 _(Cơ chế chống trùng lặp bằng `HashSet` theo từng lượt giúp gom nhiều event giống nhau chạy 1 lần, đồng thời hỗ trợ event dây chuyền)._
 
 ### 4.3. Cơ chế Transaction xuyên Module (`ScopedDatabaseSession` + `PostgresUnitOfWork`)
+
+![6 DbContext hội tụ vào một Transaction PostgreSQL nguyên tử](../assets/pumo-atomic-commit.png)
+
+> Chi tiết 4 lớp chống race/trùng, thứ tự chống deadlock (`#12 → #0`, `#11 → #24`), so sánh `#0 Owner` vs `xmin`/`RowVersion` và cơ chế `PumoDirect` xem tại [Concurrency, Chống trùng & Đồng bộ/Bất đồng bộ](concurrency-and-execution.md).
 
 **Bài toán đặt ra:** 6 module có **6 `DbContext` riêng biệt** và **6 schema riêng** trong cùng database `pumo` (mỗi module tự quản lý bảng `__EFMigrationsHistory` của mình). Làm sao để khi `Recurring` ghi 1 giao dịch sang `Ledger`, rồi `Ledger` phát event để `Planning` nhận và gọi tiếp sang `Notifications` qua `INotificationPublisher`, **tất cả cùng thành công hoặc cùng Rollback nếu có lỗi ở bước cuối?**
 
@@ -226,6 +236,8 @@ Khi người dùng gửi câu hỏi/mô tả giao dịch (`POST /api/v1/pumi/dra
 4. Khi người dùng bấm xác nhận (`PUT /api/v1/pumi/drafts/{id}/confirmation`), `DraftWorkflow` mở `PostgresUnitOfWork` và gọi đồng bộ sang `ILedgerCommandFacade` (ghi giao dịch thật vào `Ledger`) + `IPlanningCommandFacade` (nếu gắn mục tiêu tiết kiệm), rồi đánh dấu bản nháp đã hoàn tất trong cùng 1 Transaction. Nếu không dùng nữa, user hủy nháp qua `POST /api/v1/pumi/drafts/{id}/cancel`.
 
 ### 4.6. Cơ chế Thông báo & Gửi Email ngầm (Module `Notifications` — Outbox + Worker)
+
+![Ranh giới COMMIT và ba mức cam kết phân phối](../assets/pumo-sync-async.png)
 
 Module `Notifications` sở hữu schema `notifications` riêng với 3 bảng (`notifications`, `notification_preferences`, `email_deliveries`), hỗ trợ 13 loại cảnh báo (`upcoming`, `due`, `overdue`, `budget-near`, `budget-exceeded`, `allocation-shortfall`, `funds-shortfall`, `sync-error`, `unclassified`, `password-changed`, `new-device`, `forecast-overspend`, `runway-low`). Hai loại dự báo chỉ được tạo khi bật `Pumi__ForecastNotices`.
 

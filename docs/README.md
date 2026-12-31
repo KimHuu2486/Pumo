@@ -1,10 +1,53 @@
-# Tài liệu Pumo
+# Bản đồ tri thức Pumo
 
-[Thử API trong Lab](guides/lab.md) · [Hợp đồng HTTP](guides/api-contract-guide.md) · [Phạm vi kiểm tra tài liệu](audit.md)
+Tài liệu kỹ thuật của Pumo xoay quanh 3 bài toán cốt lõi:
 
-[Kiểm tra UI và UX](ui-audit/README.md) · 22 phát hiện kèm ảnh và tiêu chí kiểm tra lại.
+- **Modularity:** tách 6 miền nghiệp vụ trên 6 schema PostgreSQL riêng, cấm truy vấn chéo bảng (kiểm chứng bởi `ArchitectureFitnessTests.cs`).
+- **Consistency:** commit xuyên module nguyên tử trong một `DbTransaction` và 4 lớp chống race/trùng mà không cần Redis.
+- **Trust:** AI sidecar (`127.0.0.1:8000`) không cầm thông tin đăng nhập database; `.NET 10` kiểm chứng mọi con số và người dùng bấm xác nhận trước khi ghi sổ.
 
-## Từ yêu cầu đến minh chứng
+[Thử API trên Pumo Lab](https://lab.pumo.uk) · [Hướng dẫn chạy Lab](guides/lab.md) · [Hợp đồng HTTP](guides/api-contract-guide.md)
+
+## Lộ trình đọc theo tác vụ
+
+| Bạn muốn làm gì?                                   | Đọc theo thứ tự                                                                                   |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Hiểu toàn cảnh hệ thống                            | [README gốc](../README.md) → [Kiến trúc & vận hành](guides/architecture-guide.md)                 |
+| Hiểu chống trùng, khóa, worker và sync/async       | [Concurrency, Chống trùng & Đồng bộ/Bất đồng bộ](guides/concurrency-and-execution.md)             |
+| Tra ranh giới và bảng của từng module              | [Tham chiếu 6 module](guides/modules-reference.md) → [Hợp đồng API](guides/api-contract-guide.md) |
+| Tìm hiểu trợ lý Pumi & Bot Telegram/Zalo           | [Kiến trúc & vận hành Pumi Agent](guides/pumi-agent-guide.md)                                     |
+| Chạy kiểm thử API / E2E / live                     | [Hướng dẫn kiểm thử](guides/testing-guide.md)                                                     |
+| Đọc hồ sơ yêu cầu, thiết kế và minh chứng học phần | [Ma trận truy vết](traceability/requirements-traceability-matrix.md) → các thư mục `template0..3` |
+
+## 12 câu hỏi kiểm chứng
+
+Sau khi đọc xong [Kiến trúc & vận hành](guides/architecture-guide.md) và [Concurrency, Chống trùng & Đồng bộ/Bất đồng bộ](guides/concurrency-and-execution.md), bạn có thể tự trả lời các câu hỏi sau mà không cần hỏi team:
+
+1. Vì sao 6 module có schema riêng nhưng vẫn commit nguyên tử trong một lần ghi?
+2. Vì sao không được tự `SELECT` bảng của module khác?
+3. Một lệnh phân bổ làm thay đổi `Unallocated` như thế nào?
+4. Hai lệnh phân bổ đồng thời (`80.000 ₫` và `70.000 ₫` trên `100.000 ₫`) được xử lý ra sao?
+5. Vì sao `RequestId` không thay thế được `#0 Owner` lock?
+6. Chuyện gì xảy ra nếu một integration event handler ném lỗi trước khi `COMMIT`?
+7. Vì sao `FinancialStateChangedEvent` cần gom trùng bằng `HashSet`?
+8. Vì sao `#91 WorkerLeader` và `#97 StartupMigration` cần kết nối riêng `PumoDirect`?
+9. Vì sao `EmailDeliveryWorker` dùng `FOR UPDATE SKIP LOCKED` thay vì bầu một leader duy nhất?
+10. Khi Telegram/Zalo gửi thông báo thất bại sau `COMMIT`, giao dịch tài chính có bị rollback không?
+11. Python sidecar có thể tự ý ghi giao dịch vào PostgreSQL không?
+12. Muốn thêm một nghiệp vụ tài chính mới thì đặt hợp đồng, khóa và test kiểm chứng ở đâu?
+
+## Engineering Handbook
+
+- [Kiến trúc và vận hành hệ thống](guides/architecture-guide.md)
+- [Concurrency, Chống trùng & Đồng bộ/Bất đồng bộ](guides/concurrency-and-execution.md)
+- [Tham chiếu 6 module, Web và Pumi Agent](guides/modules-reference.md)
+- [Hợp đồng dữ liệu Frontend ↔ Backend](guides/api-contract-guide.md)
+- [Hướng dẫn kiến trúc và vận hành Pumi Agent](guides/pumi-agent-guide.md)
+- [Hướng dẫn kiểm thử](guides/testing-guide.md)
+- [Thử API trong Pumo Lab](guides/lab.md)
+- [Hướng dẫn đóng gói và nộp bài](guides/submission-guide.md)
+
+## Hồ sơ học phần & kiểm toán
 
 ```mermaid
 flowchart LR
@@ -15,18 +58,7 @@ flowchart LR
   F -.-> G
 ```
 
-Để tra một tính năng, mở [ma trận truy vết](traceability/requirements-traceability-matrix.md), tìm mã FR và đi theo các liên kết đến use case, thiết kế và test case. Các số liệu có ngày trong báo cáo và AI log phản ánh thời điểm thực hiện.
+- [Project Proposal](template0-proposal/README.md) · [Requirements Analysis](template1-analysis/README.md) · [Software Design](template2-design/README.md) · [Software Testing](template3-testing/README.md)
+- [Traceability](traceability/README.md) · [AI Usage](ai-logs/README.md) · [Kiểm tra UI và UX](ui-audit/README.md) (22 phát hiện kèm ảnh) · [Phạm vi kiểm tra tài liệu](audit.md)
 
-## Tài liệu theo nhóm
-
-- [Project Proposal](template0-proposal/README.md).
-- [Requirements Analysis](template1-analysis/README.md).
-- [Software Design](template2-design/README.md).
-- [Software Testing](template3-testing/README.md).
-- [Hướng dẫn Pumi Agent](guides/pumi-agent-guide.md).
-- [Tham chiếu các module](guides/modules-reference.md).
-- [Handbook](guides/README.md).
-- [AI Usage](ai-logs/README.md).
-- [Traceability](traceability/README.md).
-
-Báo cáo chỉnh sửa bằng Markdown. TODO, biểu mẫu trống và skeleton không phải nội dung hoàn thành; nhóm cần điền nội dung và minh chứng đã xác nhận trước khi nộp.
+Các số liệu có ngày trong báo cáo học phần và AI log phản ánh thời điểm thực hiện.
