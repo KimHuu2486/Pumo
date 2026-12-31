@@ -98,7 +98,9 @@ export function reviewTitle(command: FinanceCommand): string {
     case 'updatePurpose':
       return command.active === false
         ? 'Tạm ngưng ví mục đích'
-        : 'Kích hoạt lại ví mục đích';
+        : command.active === true
+          ? 'Kích hoạt lại ví mục đích'
+          : 'Xác nhận cập nhật ví mục đích';
     case 'linkSource':
       return 'Xác nhận liên kết ví';
     case 'unlinkSource':

@@ -63,6 +63,10 @@ export function Modal({
   }
 
   const handleDismiss = useEffectEvent(onClose);
+  const isDismissDisabled = useEffectEvent(
+    /** Read latest dismiss lock inside native dialog listeners. @returns Whether close is blocked. */ (): boolean =>
+      dismissDisabled,
+  );
 
   /** Run the exit animation (or close immediately under reduced motion) before closing the dialog and notifying the parent.
    * @param dialog Open HTMLDialogElement instance.
@@ -151,6 +155,12 @@ export function Modal({
         if (!dialog || dialog.open || dismissedRef.current) {
           return;
         }
+        if (isDismissDisabled()) {
+          if (typeof dialog.showModal === 'function') {
+            dialog.showModal();
+          }
+          return;
+        }
         dismissedRef.current = true;
         dialog.returnValue = '';
         handleDismiss();
@@ -206,6 +216,7 @@ export function Modal({
 
   /** Handle explicit close button click with exit animation. @returns Nothing. */
   function requestClose(): void {
+    if (dismissDisabled) return;
     const dialog = dialogRef.current;
     if (dialog) {
       if (!needsConfirmation(dialog)) runAnimatedClose(dialog, onClose);
