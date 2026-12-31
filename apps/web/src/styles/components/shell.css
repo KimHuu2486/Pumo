@@ -181,6 +181,17 @@
 }
 
 /* Account Popover */
+.account-popover-meta {
+  display: grid;
+  min-width: 0;
+}
+
+.account-popover-meta > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .account-popover {
   border: 1px solid var(--line);
   border-radius: var(--radius-card);

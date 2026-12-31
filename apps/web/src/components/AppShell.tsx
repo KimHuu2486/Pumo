@@ -20,6 +20,7 @@ import {
   setPumiLauncher,
   useUiPreferences,
 } from '../app/platform/ui-preferences';
+import { syntheticEmailProvider } from '../features/auth/account-email';
 import { AvatarDialog } from '../features/auth/AvatarDialog';
 import { PumiChatPanel } from '../features/pumi/PumiChatPanel';
 import { PumiLauncher } from '../features/pumi/PumiLauncher';
@@ -327,6 +328,8 @@ export function AppShell({
    * @returns Account ActionPopover element.
    */
   function renderAccountMenu(compact: boolean): JSX.Element {
+    const provider = syntheticEmailProvider(state.profile.email);
+    const subtitle = provider ? `Tài khoản ${provider}` : state.profile.email;
     return (
       <ActionPopover
         label="Tài khoản"
@@ -344,9 +347,11 @@ export function AppShell({
             <>
               <Avatar account={account} size={34} />
               <span className="sidebar-account-meta">
-                <span className="account-name">{state.profile.name}</span>
-                <span className="account-email" title={state.profile.email}>
-                  {state.profile.email}
+                <span className="account-name" title={state.profile.name}>
+                  {state.profile.name}
+                </span>
+                <span className="account-email" title={subtitle}>
+                  {subtitle}
                 </span>
               </span>
             </>
@@ -379,9 +384,13 @@ export function AppShell({
                 ) : (
                   <Avatar account={account} size={44} />
                 )}
-                <div>
-                  <strong>{state.profile.name}</strong>
-                  <p className="caption">{state.profile.email}</p>
+                <div className="account-popover-meta">
+                  <strong title={state.profile.name}>
+                    {state.profile.name}
+                  </strong>
+                  <p className="caption" title={subtitle}>
+                    {subtitle}
+                  </p>
                 </div>
               </div>
               <hr className="popover-divider" />
