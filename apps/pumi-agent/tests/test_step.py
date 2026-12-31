@@ -207,7 +207,7 @@ def test_prompt_documents_new_tools_and_step_timeout_setting(client, gemini, mon
 
 
 def test_step_uses_configured_timeout(client, gemini):
-    """Ensure non-receipt Gemini calls pass step_timeout_ms instead of httpx default 5s.
+    """Ensure non-receipt calls via client and gemini pass step_timeout_ms instead of httpx default 5s.
 
     Returns: None.
     """
