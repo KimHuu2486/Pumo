@@ -74,7 +74,7 @@
   margin-bottom: 16px;
 }
 
-.cur {
+.overview-page .cur {
   font-size: 0.58em;
   font-weight: 500;
   color: var(--muted);

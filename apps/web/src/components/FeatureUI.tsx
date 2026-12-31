@@ -8,6 +8,8 @@ import { usePageChrome } from './page-chrome-context';
 interface HeaderProps {
   title: string;
   actions?: ReactNode;
+  /** A compact action alongside the mobile title. */
+  mobileAction?: ReactNode;
   /** Narrowest viewport width at which the page actions still fit on the title row. */
   inlineActionsFrom?: number;
 }
@@ -45,6 +47,7 @@ function useNarrowerThan(width: number): boolean {
 export function PageHeader({
   title,
   actions,
+  mobileAction,
   inlineActionsFrom = 0,
 }: HeaderProps): JSX.Element {
   const chrome = usePageChrome();
@@ -56,6 +59,7 @@ export function PageHeader({
     <>
       <header className="feature-page-header" data-page-header="">
         <h1>{title}</h1>
+        {isMobile && mobileAction}
         {!isMobile && (actions || chrome) && (
           <div className="feature-header-actions">
             {!actionsBelow && actions && (

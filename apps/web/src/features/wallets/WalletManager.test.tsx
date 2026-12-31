@@ -39,6 +39,7 @@ it(
         linkedAccountId: 'sepay-account',
         linkedBalance: 500000,
         awaitingReconciliation: true,
+        excludeBalanceUntil: '2099-01-01T00:00:00Z',
       },
     ];
     ledger.transactions = [];
@@ -53,6 +54,10 @@ it(
         },
       );
       expect(container.textContent).toContain('Chờ đối soát');
+      expect(container.textContent).toContain('Chưa tính vào tổng tài sản');
+      const details = container.querySelector('details.source-review')!;
+      expect(details.hasAttribute('open')).toBe(false);
+      details.setAttribute('open', '');
       const input = container.querySelector<HTMLInputElement>(
         '.sepay-reconcile-form input',
       )!;

@@ -12,13 +12,23 @@ import type { WorkflowProps } from './wallet-types';
 /** Renders the transfer form component. @param props Ledger state and form persistence callbacks. @returns Rendered interface. */
 export function TransferForm({
   ledger,
+  destinationId,
   onSave,
   onClose,
-}: WorkflowProps): JSX.Element {
+}: WorkflowProps & { destinationId?: string }): JSX.Element {
   const eligible = getAvailableManualSources(ledger);
+  const destination =
+    eligible.find(
+      /** Match the requested receiving wallet. @param source Eligible wallet. @returns Whether selected. */
+      (source) => source.id === destinationId,
+    ) ?? eligible[1];
   const [draft, setDraft] = useState({
-    from: eligible[0]?.id ?? '',
-    to: eligible[1]?.id ?? '',
+    from:
+      eligible.find(
+        /** Prevent a transfer back to its origin. @param source Eligible wallet. @returns Whether distinct. */
+        (source) => source.id !== destination?.id,
+      )?.id ?? '',
+    to: destination?.id ?? '',
     amount: '',
     date: getScenarioDate(),
     time: businessTime(),

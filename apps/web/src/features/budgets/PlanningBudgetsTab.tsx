@@ -17,7 +17,7 @@ import type { LedgerState } from '../../app/models/index';
 import { ActionPopover } from '../../components/ActionPopover';
 import { BudgetBar } from '../../components/BudgetBar';
 import { Icon } from '../../components/Button';
-import { FigureRow, KpiFigure, MoneyHero } from '../../components/MoneyHero';
+import { BalanceSummary } from '../../components/BalanceSummary';
 import { ProgressRing } from '../../components/ProgressRing';
 import type { ActiveTheme } from '../../hooks/useActiveTheme';
 import { isActiveGoal, type PlanningMode } from './planning-helpers';
@@ -70,10 +70,15 @@ export function PlanningBudgetsTab({
       purpose,
     ) => purpose.kind === 'expense' && purpose.status === 'active',
   );
+  const current = periodId === ledger.period.id;
+  let totalSpent = 0;
+  const rows = [];
   let totalLimit = 0;
   let totalRemaining = 0;
   for (const purpose of activePurposes) {
     const b = getLedgerBudget(ledger, purpose.id, periodId);
+    rows.push({ purpose, budget: b });
+    totalSpent += b.spent;
     totalLimit += b.limit;
     totalRemaining += b.remaining;
   }
@@ -82,29 +87,24 @@ export function PlanningBudgetsTab({
   return (
     <>
       <section className="plan-hero" aria-label="Ngân sách còn lại">
-        <FigureRow
-          hero={
-            <MoneyHero
-              label={
-                daysRemaining > 0
-                  ? `Ngân sách còn lại cho ${daysRemaining} ngày cuối kỳ`
-                  : 'Ngân sách còn lại'
-              }
-              amount={totalRemaining}
-            />
-          }
+        <BalanceSummary
+          label="Ngân sách còn lại"
+          amount={totalRemaining}
           note={
-            daysRemaining > 0 && (
-              <p className="plan-hero-sub">
-                {formatMoney(Math.round(totalRemaining / daysRemaining))} mỗi
-                ngày
-              </p>
-            )
+            <>
+              <Icon name="calendar" />
+              {daysRemaining > 0 && !viewedPeriod.closed
+                ? `Còn ${daysRemaining} ngày · ${formatMoney(Math.round(totalRemaining / daysRemaining))} mỗi ngày`
+                : `${formatDate(viewedPeriod.start)} – ${formatDate(viewedPeriod.end)}`}
+            </>
           }
-        >
-          <KpiFigure label="Tổng hạn mức" amount={totalLimit} />
-          <KpiFigure label="Chưa phân bổ" amount={summary.unallocated} />
-        </FigureRow>
+          first={['Tổng hạn mức', totalLimit]}
+          second={
+            current
+              ? ['Chưa phân bổ', summary.unallocated]
+              : ['Đã chi trong kỳ', totalSpent]
+          }
+        />
       </section>
 
       <div className="plan-grid">
@@ -143,19 +143,18 @@ export function PlanningBudgetsTab({
             </div>
           </div>
 
-          {activePurposes.length > 0 ? (
+          {rows.length > 0 ? (
             <div className="plan-rows">
-              {activePurposes.map(
-                /** Render one paced budget row with remaining balance and quick actions. @param purpose Purpose wallet. @returns Budget article row. */ (
+              {rows.map(
+                /** Render one paced budget row with remaining balance and quick actions. @param row Purpose wallet and period figures. @returns Budget article row. */ ({
                   purpose,
-                ) => {
-                  const budget = getLedgerBudget(ledger, purpose.id, periodId);
-                  const chip = budgetChip(
-                    budget.spent,
-                    budget.limit,
-                    viewedPace,
-                  );
-                  const isCurrentPeriod = periodId === ledger.period.id;
+                  budget,
+                }) => {
+                  const chip =
+                    budget.over > 0
+                      ? { tone: 'bad', label: 'Vượt ngân sách' }
+                      : budgetChip(budget.spent, budget.limit, viewedPace);
+
                   const isFocused = purpose.id === initialPurposeId;
                   const color = displayColor(purpose.color, activeTheme);
                   return (
@@ -172,6 +171,9 @@ export function PlanningBudgetsTab({
                       </div>
                       <div className="plan-row-name">
                         <h3>{purpose.name}</h3>
+                        {!purpose.active && (
+                          <span className="phase2-badge">Tạm ngưng</span>
+                        )}
                         {chip && (
                           <span
                             className={`chip ${chip.tone === 'bad' ? 'chip-bad' : 'chip-warn'}`}
@@ -181,30 +183,55 @@ export function PlanningBudgetsTab({
                         )}
                       </div>
                       <div className="plan-row-body">
-                        <BudgetBar
-                          label={`Đã dùng ${purpose.name}`}
-                          spent={budget.spent}
-                          limit={budget.limit}
-                          color={color}
-                          pace={viewedPace}
-                        />
-                        <p className="plan-row-usage">
-                          {formatMoney(budget.spent)} /{' '}
-                          {formatMoney(budget.limit)}
-                        </p>
+                        {budget.limit > 0 ? (
+                          <>
+                            <BudgetBar
+                              label={`Đã dùng ${purpose.name}`}
+                              spent={budget.spent}
+                              limit={budget.limit}
+                              color={
+                                budget.over > 0
+                                  ? 'var(--neg)'
+                                  : budget.status === 'exhausted'
+                                    ? 'var(--warn)'
+                                    : color
+                              }
+                              pace={viewedPace}
+                            />
+                            <p className="plan-row-usage">
+                              Đã chi{' '}
+                              <strong>{formatMoney(budget.spent)}</strong> /{' '}
+                              {formatMoney(budget.limit)}
+                              <span>
+                                {Math.floor(
+                                  (budget.spent * 100) / budget.limit,
+                                )}
+                                %
+                              </span>
+                            </p>
+                          </>
+                        ) : (
+                          <p className="plan-row-usage">
+                            {budget.spent > 0
+                              ? 'Đã chi khi chưa phân bổ'
+                              : 'Chưa phân bổ ngân sách'}
+                          </p>
+                        )}
                       </div>
                       <div className="plan-row-right">
-                        <strong
-                          className={`plan-row-remaining${budget.over ? ' negative' : ''}`}
-                        >
-                          {budget.over
-                            ? `Vượt ${formatMoney(budget.over)}`
-                            : formatMoney(budget.remaining)}
-                        </strong>
-                        {!budget.over && (
+                        {(budget.limit > 0 || budget.over > 0) && (
+                          <strong
+                            className={`plan-row-remaining${budget.over ? ' negative' : ''}`}
+                          >
+                            {budget.over
+                              ? `Vượt ${formatMoney(budget.over)}`
+                              : formatMoney(budget.remaining)}
+                          </strong>
+                        )}
+                        {budget.limit > 0 && !budget.over && (
                           <span className="plan-row-sub">còn lại</span>
                         )}
-                        {isCurrentPeriod && purpose.active && (
+                        {current && purpose.active && (
                           <div className="plan-row-actions">
                             <button
                               type="button"
@@ -272,11 +299,14 @@ export function PlanningBudgetsTab({
           )}
         </section>
 
-        <section className="plan-panel" aria-labelledby="plan-goals-heading">
+        <section
+          className="plan-panel plan-goals"
+          aria-labelledby="plan-goals-heading"
+        >
           <div className="plan-panel-head">
             <h2 id="plan-goals-heading">Mục tiêu đang giữ</h2>
             <a className="subtle-link" href="#/goals">
-              Tất cả
+              Tất cả <Icon name="arrow" />
             </a>
           </div>
           {activeGoals.length > 0 ? (
@@ -324,6 +354,7 @@ export function PlanningBudgetsTab({
             </div>
           ) : (
             <div className="panel-empty">
+              <Icon name="target" />
               <p className="muted">Chưa có mục tiêu đang giữ.</p>
               <button
                 type="button"

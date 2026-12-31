@@ -172,3 +172,117 @@
     font-size: 16px;
   }
 }
+
+/* Wallet and planning balance summaries use the width of their parent panel. */
+.balance-summary {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: grid;
+  align-items: center;
+  grid-template-columns: 1fr 1fr;
+  gap: 22px;
+  padding: 26px 30px;
+  border-radius: 18px;
+  background: linear-gradient(110deg, #064534, #086348 52%, #044a38);
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+[data-theme='dark'] .balance-summary {
+  background: linear-gradient(110deg, #10362b, #124d3c 52%, #12382e);
+  border: 1px solid #295944;
+}
+.balance-contours {
+  position: absolute;
+  z-index: -1;
+  inset: 0 auto 0 13%;
+  width: 54%;
+  height: 100%;
+  stroke: #9ae3b3;
+  stroke-width: 1;
+  opacity: 0.24;
+  mask-image: linear-gradient(90deg, transparent, black 52%, transparent);
+  pointer-events: none;
+}
+.balance-main {
+  min-width: 0;
+  container-type: inline-size;
+}
+.balance-summary .money-hero-label,
+.balance-details dt {
+  color: #d1eddf;
+  font-size: 14px;
+  font-weight: 500;
+}
+.balance-summary .money-hero-value {
+  --hero-size: clamp(34px, 12cqi, 48px);
+  color: #fff;
+  margin-top: 6px;
+}
+.balance-summary .money-hero-value .cur {
+  color: #dbffdf;
+  font-size: 0.55em;
+}
+.balance-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 12px 0 0;
+  font-size: 12px;
+  color: #d1eddf;
+}
+.balance-note .icon {
+  width: 15px;
+  height: 15px;
+}
+
+.balance-details {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-width: 0;
+}
+.balance-details div {
+  border-left: 1px solid #ffffff40;
+  padding-inline-start: clamp(16px, 2.5cqi, 36px);
+  container-type: inline-size;
+  min-width: 0;
+}
+.balance-details dd {
+  margin: 7px 0 0;
+  font-size: clamp(15px, 11cqi, 24px);
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+@container (max-width: 760px) {
+  .balance-summary {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 20px;
+    gap: 16px;
+  }
+  .balance-contours {
+    left: 30%;
+    width: 88%;
+    height: 70%;
+  }
+  .balance-details {
+    border-top: 1px solid #ffffff35;
+    padding-top: 14px;
+    gap: 12px;
+  }
+  .balance-details dt {
+    font-size: 12px;
+  }
+  .balance-details dd {
+    margin-top: 4px;
+  }
+  .balance-details div:first-child {
+    padding-left: 0;
+    border: 0;
+  }
+  .balance-details div + div {
+    padding-left: 12px;
+  }
+}
