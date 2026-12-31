@@ -4,6 +4,8 @@ Tài liệu này mô tả đầy đủ kiến trúc, tập công cụ, cơ chế
 
 ## Tổng quan kiến trúc
 
+![Bên trong 1 lượt Pumi: Fast Path và Zero-Trust Agentic Loop](../assets/pumo-agentic-loop.png)
+
 Pumi Agent hoạt động theo mô hình **backend giữ quyền kiểm soát tuyệt đối** (server-owned tools & facts): mô hình Gemini qua dịch vụ Python FastAPI/LangGraph (`apps/pumi-agent`) chỉ đề xuất lời gọi công cụ đọc và diễn đạt câu trả lời; toàn bộ xác thực, hạn mức 15 lượt/ngày, truy vấn dữ liệu, tính toán tài chính và kiểm duyệt con số đều do backend `.NET 10` thực hiện.
 
 ```mermaid
@@ -49,6 +51,8 @@ Không công cụ nào nhận `user_id`/`owner_id` từ mô hình; danh tính ch
 
 ## Cơ chế chống bịa số và an toàn đầu vào
 
+![Zero-Trust AI: đầu ra LLM là dữ liệu chưa tin cậy, không phải lệnh ghi sổ](../assets/pumo-zero-trust-sequence.png)
+
 1. **Trích dẫn bắt buộc (`PumiFactSheet`):** Mọi số tiền, ngày, phần trăm hoặc số ngày trong câu trả lời của mô hình phải là mã `{{id}}` lấy từ kết quả công cụ. Backend kiểm tra chéo ngữ nghĩa tăng/giảm, đã chi/còn lại, kỳ trước/kỳ sau và tên ví gần nhất trước khi thay mã bằng giá trị thật.
 2. **Chống prompt injection từ dữ liệu người dùng:** Hàm `CleanSnippet` loại bỏ ký tự điều khiển, xuống dòng và các dấu cú pháp (`{}`, `[]`, `<>`, `` ` ``, `*`, `#`) khỏi ghi chú giao dịch và tên lịch định kỳ trước khi đưa vào ngữ cảnh mô hình.
 3. **Làm sạch lý do hỏi lại (`SanitizeClarifyReason`):** Ở nhánh dự phòng `clarify`, chuỗi thuần ASCII/tiếng Anh (ví dụ meta-description nội bộ) được thay bằng câu hướng dẫn tiếng Việt mặc định và không đính kèm danh sách ví/mục đích vô nghĩa khi người dùng chỉ chào hỏi hoặc hỏi năng lực.
@@ -87,6 +91,8 @@ Nếu cần quay về adapter `.NET` trực tiếp mà không đổi image, đ�
 2. Trong schema `pumi`, bảng `interactions` có `ConversationId` để nối ngữ cảnh hội thoại và bảng `preferences` lưu tùy chọn cách trả lời. Khi cần quay lại image cũ, ưu tiên giữ nguyên các cột/bảng bổ sung để không mất dữ liệu.
 
 ## Kênh chat trực tiếp (Telegram & Zalo Bot)
+
+![Định tuyến Bot Telegram và Zalo: lệnh xác định bỏ qua AI](../assets/pumo-bot-routing.png)
 
 Ngoài giao diện Web PWA, Pumi còn nhận tin nhắn trực tiếp từ **Telegram Bot** (`PumiTelegramBotService`) và **Zalo Bot Platform** (`PumiZaloBotService`):
 
