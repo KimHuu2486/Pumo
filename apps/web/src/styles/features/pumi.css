@@ -225,10 +225,67 @@
 }
 
 .pumi-empty-mascot {
+  position: relative;
   width: 104px;
-  height: auto;
-  display: block;
-  animation: pumi-bob 4.2s ease-in-out infinite;
+}
+
+.login-mascot,
+.pumi-empty-mascot {
+  aspect-ratio: 1182 / 1330;
+  --pumi-cycle: 6s;
+  pointer-events: none;
+}
+
+@property --pumi-frame {
+  syntax: '<integer>';
+  inherits: false;
+  initial-value: 3;
+}
+
+.pumi-art,
+.pumi-art > span {
+  position: absolute;
+  inset: 0;
+}
+
+.pumi-art > span {
+  background: url('../../assets/pumi-card.png') center / contain no-repeat;
+}
+
+.pumi-flight {
+  clip-path: polygon(0 0, 66% 0, 66% 17%, 74% 23%, 100% 23%, 100% 85%, 0 85%);
+}
+
+/* 8 × 8 frames, read left to right. Frames 0–3 open the eye, 3–63 turn. */
+@supports (width: mod(5px, 2px)) and (width: round(down, 5px, 2px)) {
+  @media (prefers-reduced-motion: no-preference) {
+    .pumi-art > .pumi-flight {
+      /* WebKit can interpolate integer properties fractionally between keyframes. */
+      --pumi-cell: round(nearest, var(--pumi-frame), 1);
+      --pumi-column: mod(var(--pumi-cell), 8);
+      --pumi-row: round(down, var(--pumi-cell) / 8, 1);
+      clip-path: none;
+      background-image: url('../../assets/pumi-turn.webp');
+      background-size: 800% 800%;
+      background-position: calc(var(--pumi-column) * 100% / 7)
+        calc(var(--pumi-row) * 100% / 7);
+      animation:
+        pumi-turn var(--pumi-cycle) linear infinite,
+        pumi-flight var(--pumi-cycle) ease-in-out infinite;
+    }
+  }
+}
+
+.pumi-star {
+  clip-path: polygon(66% 0, 100% 0, 100% 23%, 74% 23%, 66% 17%);
+  transform-origin: 79.3% 12.4%;
+  animation: pumi-twinkle var(--pumi-cycle) ease-in-out infinite;
+}
+
+.pumi-shadow {
+  clip-path: inset(85% 0 0);
+  transform-origin: 48% 91%;
+  animation: pumi-shadow var(--pumi-cycle) ease-in-out infinite;
 }
 
 .pumi-thread--panel .pumi-empty {
@@ -239,9 +296,84 @@
   width: 76px;
 }
 
-@keyframes pumi-bob {
-  50% {
-    transform: translateY(-6px) rotate(-1.5deg);
+@keyframes pumi-turn {
+  0%,
+  21%,
+  29%,
+  31% {
+    --pumi-frame: 3;
+  }
+  23%,
+  26% {
+    --pumi-frame: 0;
+  }
+  58%,
+  100% {
+    --pumi-frame: 63;
+  }
+}
+
+@keyframes pumi-flight {
+  0%,
+  31%,
+  65%,
+  100% {
+    transform: translateY(1%);
+  }
+  19%,
+  82% {
+    transform: translateY(-2%);
+  }
+  46% {
+    transform: translateY(-5%);
+  }
+}
+
+@keyframes pumi-shadow {
+  0%,
+  31%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  22%,
+  81% {
+    transform: scale(0.84);
+    opacity: 0.72;
+  }
+  48% {
+    transform: scale(0.65, 0.76);
+    opacity: 0.48;
+  }
+  61% {
+    transform: scale(0.94);
+    opacity: 0.92;
+  }
+}
+
+@keyframes pumi-twinkle {
+  0%,
+  19%,
+  68%,
+  100% {
+    transform: scale(0.94);
+  }
+  27% {
+    transform: scale(1.1) rotate(8deg);
+  }
+  37%,
+  48% {
+    transform: translate(3%, -2%) scale(0.55) rotate(-18deg);
+  }
+  56% {
+    transform: scale(1.15) rotate(10deg);
+    filter: brightness(1.2);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pumi-art > span {
+    animation: none;
   }
 }
 
@@ -257,6 +389,30 @@
 .pumi-thread--panel .pumi-empty h2 {
   font-size: 18px;
   line-height: 24px;
+}
+
+@media (max-width: 640px) {
+  .pumi-thread .pumi-empty {
+    padding: 8px 0;
+    gap: 8px;
+  }
+  .pumi-empty-mascot {
+    width: 84px;
+  }
+  .pumi-empty h2 {
+    font-size: 19px;
+    line-height: 24px;
+  }
+}
+
+@media (max-width: 640px) and (max-height: 720px) {
+  .pumi-empty-mascot {
+    width: 72px;
+  }
+  .pumi-empty .pumi-samples {
+    gap: 4px;
+    margin-top: 0;
+  }
 }
 
 .pumi-samples .nowrap {
