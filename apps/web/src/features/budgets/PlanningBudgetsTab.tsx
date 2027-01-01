@@ -27,7 +27,7 @@ interface PlanningBudgetsTabProps {
   summary: ReturnType<typeof getLedgerSummary>;
   periodId: string;
   viewedPeriod: LedgerState['period'];
-  viewedPeriodStatus: { label: string; tone: string };
+  viewedPeriodStatus: { label: string; tone: string } | null;
   activeTheme: ActiveTheme;
   initialPurposeId?: string;
   focusedPurposeRef: RefObject<HTMLElement | null>;
@@ -112,11 +112,13 @@ export function PlanningBudgetsTab({
           <div className="plan-panel-head">
             <h2>Ngân sách theo mục đích</h2>
             <div className="budget-period-select">
-              <span
-                className={`phase2-badge ${viewedPeriodStatus.tone}`.trim()}
-              >
-                {viewedPeriodStatus.label}
-              </span>
+              {viewedPeriodStatus && (
+                <span
+                  className={`phase2-badge ${viewedPeriodStatus.tone}`.trim()}
+                >
+                  {viewedPeriodStatus.label}
+                </span>
+              )}
               <label htmlFor="budget-period-choice" className="sr-only">
                 Kỳ ngân sách
               </label>

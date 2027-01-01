@@ -230,6 +230,92 @@ describe(
     );
 
     it(
+      'only shows pending processing for an effective automatic allocation',
+      /** Exercise inactive, future and applicable plans. @returns No value. */ () => {
+        mockApi.apiMode = false;
+        const ledger = createPhase2Ledger();
+        ledger.period = { ...ledger.period, processed: false, closed: false };
+        ledger.periods = [ledger.period];
+        const wallet = ledger.purposes.find(
+          /** Select a spending wallet. @param item Wallet. @returns Match. */ (
+            item,
+          ) => item.active && item.kind === 'expense',
+        )!;
+        for (const [auto, effectiveFrom, show] of [
+          [false, ledger.period.start, false],
+          [true, '2099-01-01', false],
+          [true, ledger.period.start, true],
+        ] as const) {
+          const budgetPlan = {
+            effectiveFrom,
+            cadence: 'month' as const,
+            items: [
+              {
+                targetType: 'purpose' as const,
+                targetId: wallet.id,
+                auto,
+                amount: 50000,
+                priority: 0,
+              },
+            ],
+          };
+          act(
+            /** Show this plan. @returns Nothing. */ () => {
+              root.render(
+                <PlanningWorkspace
+                  ledger={{ ...ledger, budgetPlan }}
+                  dispatch={vi.fn()}
+                />,
+              );
+            },
+          );
+          expect(host.textContent?.includes('Chờ xử lý đầu kỳ')).toBe(show);
+        }
+      },
+    );
+
+    it(
+      'keeps the current automatic plan while the next plan is scheduled',
+      /** Verify a future version does not shadow the current one. @returns Nothing. */ () => {
+        mockApi.apiMode = false;
+        const ledger = createPhase2Ledger();
+        ledger.period = { ...ledger.period, processed: false, closed: false };
+        ledger.periods = [ledger.period];
+        const wallet = ledger.purposes.find(
+          /** Select a spending wallet. @param item Wallet. @returns Match. */ (
+            item,
+          ) => item.active && item.kind === 'expense',
+        )!;
+        ledger.currentBudgetPlan = {
+          effectiveFrom: ledger.period.start,
+          cadence: 'month',
+          items: [
+            {
+              targetType: 'purpose',
+              targetId: wallet.id,
+              auto: true,
+              amount: 50000,
+              priority: 0,
+            },
+          ],
+        };
+        ledger.budgetPlan = {
+          effectiveFrom: '2099-01-01',
+          cadence: 'month',
+          items: [],
+        };
+        act(
+          /** Display the current period. @returns Nothing. */ () => {
+            root.render(
+              <PlanningWorkspace ledger={ledger} dispatch={vi.fn()} />,
+            );
+          },
+        );
+        expect(host.textContent).toContain('Chờ xử lý đầu kỳ');
+      },
+    );
+
+    it(
       'clamps first API-mode plan date to today with min bound, keeps Sandbox period start, and shows grant badge only with processed true',
       /** Verifies R2-WEB-03b and R2-WEB-09 (#136) date clamping and processing badges. @returns No value. */ () => {
         vi.spyOn(Date, 'now').mockReturnValue(
@@ -253,7 +339,7 @@ describe(
               <PlanningWorkspace ledger={ledger} dispatch={dispatch} />,
             ),
         );
-        expect(host.textContent).toContain('Chờ xử lý đầu kỳ');
+        expect(host.textContent).not.toContain('Chờ xử lý đầu kỳ');
         expect(host.textContent).not.toContain('Đã cấp đầu kỳ');
         openPlan();
         const apiDateInput = host.querySelector<HTMLInputElement>('#plan-date');

@@ -673,3 +673,23 @@ export function resolveModerationAlert(
     },
   );
 }
+
+/** Request a session-bound email OTP. @param token Active session. @param email Target address. @returns Delivery acceptance. */
+export function requestEmailLink(token: string, email: string): Promise<void> {
+  return api<void>(`${IDENTITY_BASE}/email/link/request`, token, 'POST', {
+    email,
+  });
+}
+
+/** Attach a verified sign-in method. @param token Active session. @param proof OTP or Google ID token. @returns Updated account. */
+export async function linkIdentity(
+  token: string,
+  proof:
+    | { credential: string }
+    | { email: string; code: string; newPassword?: string },
+): Promise<LocalAccount> {
+  const path = 'credential' in proof ? 'google/link' : 'email/link/confirm';
+  return mapApiProfile(
+    await api<ApiProfileDto>(`${IDENTITY_BASE}/${path}`, token, 'POST', proof),
+  );
+}

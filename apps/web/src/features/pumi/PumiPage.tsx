@@ -6,6 +6,7 @@ import type { FinanceCommand } from '../../app/domain/phase2-finance';
 import type { RecurringCommand } from '../../app/domain/phase2-recurring';
 import type { LedgerState } from '../../app/models/index';
 import { PageHeader } from '../../components/FeatureUI';
+import { usePageChrome } from '../../components/page-chrome-context';
 import { PumiConversation } from './PumiConversation';
 import { usePumiChat } from './usePumiChat';
 
@@ -83,15 +84,20 @@ export function PumiPage({
     [],
   );
 
+  const mobile = usePageChrome()?.isMobile;
+  const quota = (
+    <span className="pumi-quota-badge">
+      Đã dùng {used}/{limit}
+      <span className="pumi-quota-period"> lượt hôm nay</span>
+    </span>
+  );
+
   return (
     <section className="phase2-page pumi-page pumi-chat" ref={chat}>
       <PageHeader
         title="Trợ lý Pumi"
-        actions={
-          <span className="pumi-quota-badge">
-            Đã dùng {used}/{limit} lượt hôm nay
-          </span>
-        }
+        actions={mobile ? undefined : quota}
+        mobileAction={quota}
       />
       <div className="pumi-column">
         <PumiConversation

@@ -175,7 +175,9 @@ function sourceModeLabel(source: LedgerSource): string {
 function PurposeBudget({
   budget,
   period,
+  purposeId,
 }: {
+  purposeId: string;
   period: LedgerState['period'];
   budget: ReturnType<typeof getLedgerBudget>;
 }): JSX.Element {
@@ -186,6 +188,22 @@ function PurposeBudget({
           (parseCalendarDate(period.end) - parseCalendarDate(today)) / 86400000,
         ) + 1
       : 0;
+  const allocate = !budget.limit && (
+    <a
+      className="subtle-link"
+      href={`#/budgets?action=allocate&purposeId=${encodeURIComponent(purposeId)}`}
+    >
+      Phân bổ ngân sách <Icon name="arrow" />
+    </a>
+  );
+  if (!budget.limit && !budget.spent) {
+    return (
+      <div className="wallet-flow-heading wallet-empty-budget">
+        {allocate}
+        {days > 0 && <span>Còn {days} ngày</span>}
+      </div>
+    );
+  }
   const exceeded = budget.over > 0;
   const used =
     budget.ratio === null
@@ -201,11 +219,10 @@ function PurposeBudget({
         {days > 0 && <span>Còn {days} ngày</span>}
       </div>
       {used === null ? (
-        <p className="purpose-details">
-          {budget.spent > 0
-            ? 'Đã chi khi chưa phân bổ'
-            : 'Chưa phân bổ ngân sách'}
-        </p>
+        <>
+          <p className="purpose-details">Đã chi khi chưa phân bổ</p>
+          {allocate}
+        </>
       ) : (
         <div className="wallet-budget-breakdown">
           <div
@@ -740,14 +757,11 @@ export function WalletCardGrid({
           <div className="wallet-insights">
             <div className="wallet-purpose-usage">
               {budget && (
-                <>
-                  <PurposeBudget budget={budget} period={ledger.period} />
-                  {!budget.limit && (
-                    <a className="subtle-link" href="#/budgets?action=allocate">
-                      Phân bổ ngân sách →
-                    </a>
-                  )}
-                </>
+                <PurposeBudget
+                  budget={budget}
+                  period={ledger.period}
+                  purposeId={purpose.id}
+                />
               )}
               {income && (
                 <PurposeIncome
@@ -764,18 +778,24 @@ export function WalletCardGrid({
                   </p>
                 )}
             </div>
-            <WalletActivity ledger={ledger} rows={entries}>
-              {' '}
-              <a
-                className="subtle-link"
-                href={`#/wallets/transactions?purposeId=${encodeURIComponent(purpose.id)}`}
-              >
-                {ledger.hitEntryCap || !txCount || !purpose.active
-                  ? 'Xem giao dịch'
-                  : `Xem ${txCount} giao dịch`}{' '}
-                <Icon name="arrow" />
-              </a>
-            </WalletActivity>
+            {(txCount > 0 ||
+              ledger.hitEntryCap ||
+              !budget ||
+              budget.limit > 0 ||
+              budget.spent > 0) && (
+              <WalletActivity ledger={ledger} rows={entries}>
+                {' '}
+                <a
+                  className="subtle-link"
+                  href={`#/wallets/transactions?purposeId=${encodeURIComponent(purpose.id)}`}
+                >
+                  {ledger.hitEntryCap || !txCount || !purpose.active
+                    ? 'Xem giao dịch'
+                    : `Xem ${txCount} giao dịch`}{' '}
+                  <Icon name="arrow" />
+                </a>
+              </WalletActivity>
+            )}
           </div>
         )}
         <div className="wallet-card-footer">

@@ -60,7 +60,18 @@ async function wallets({ page }: { page: Page }): Promise<void> {
   await page.getByLabel('Tên ví', { exact: true }).fill('Mục đích vòng đời');
   await page.getByRole('button', { name: 'Lưu ví', exact: true }).click();
   const newPurpose = await openWallet(page, 'Mục đích vòng đời');
-  await expect(newPurpose).toContainText('Chưa phân bổ ngân sách');
+  await expect(
+    newPurpose.getByText('Chưa phân bổ', { exact: true }),
+  ).toHaveCount(1);
+  await expect(
+    newPurpose.getByRole('link', { name: 'Xem giao dịch' }),
+  ).toHaveCount(0);
+  await expect(
+    newPurpose.getByRole('link', { name: 'Phân bổ ngân sách' }),
+  ).toHaveAttribute(
+    'href',
+    `#/budgets?action=allocate&purposeId=${encodeURIComponent((await readOwnerLedger(page)).purposes.at(-1)!.id)}`,
+  );
   await expect(newPurpose.getByRole('meter')).toHaveCount(0);
   await chooseCardAction(
     newPurpose,

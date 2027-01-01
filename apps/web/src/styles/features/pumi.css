@@ -31,13 +31,14 @@
   flex-shrink: 0;
 }
 
-/* The compact header puts the quota badge in its own row above the conversation. */
-.pumi-page.pumi-chat:has(> .page-actions-mobile) {
-  grid-template-rows: auto auto minmax(0, 1fr);
-}
-
-.pumi-chat > .page-actions-mobile {
-  margin-bottom: 0;
+@media (max-width: 374px) {
+  .pumi-quota-period {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 
 .pumi-column {
@@ -49,8 +50,14 @@
   min-height: 0;
 }
 
+.pumi-chat > .feature-page-header > .pumi-quota-badge {
+  align-self: center;
+  margin-left: auto;
+}
+
 .pumi-quota-badge {
   display: inline-flex;
+  white-space: pre;
   align-items: center;
   height: 28px;
   padding: 0 10px;

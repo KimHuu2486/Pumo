@@ -175,6 +175,7 @@ const ledgerShape = z.object({
   reservedGoalAmount: nonnegative,
   lastSourceId: z.string(),
   budgetPlan: budgetPlanSchema.optional(),
+  currentBudgetPlan: budgetPlanSchema.optional(),
   manualUsage: z.record(z.string(), nonnegative),
   receipts: z.array(z.object({ operationId: id, fingerprint: id })),
   schedules: z.array(scheduleSchema),

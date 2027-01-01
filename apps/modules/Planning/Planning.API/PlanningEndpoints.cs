@@ -24,8 +24,16 @@ public static class PlanningEndpoints
 
     private static void MapBudgets(RouteGroupBuilder routes)
     {
-        routes.MapGet("/plan", async (ClaimsPrincipal principal, PlanningService planning, CancellationToken ct) =>
-            TypedResults.Ok(new { plan = await planning.GetPlanAsync(RequestOwner.GetId(principal), null, ct) }));
+        routes.MapGet("/plan", async (ClaimsPrincipal principal, PlanningService planning, BudgetPlanProcessor processor, CancellationToken ct) =>
+        {
+            var owner = RequestOwner.GetId(principal);
+            var today = processor.Today;
+            var plan = await planning.GetPlanAsync(owner, null, ct);
+            var currentPlan = plan is not null && plan.EffectiveFrom > today
+                ? await planning.GetPlanAsync(owner, today, ct)
+                : plan;
+            return TypedResults.Ok(new { plan, currentPlan });
+        });
 
         routes.MapPut("/plan", async (ClaimsPrincipal principal, BudgetPlan plan, PlanningWorkflow workflow, CancellationToken ct) =>
             TypedResults.Ok(await workflow.SavePlanAsync(RequestOwner.GetId(principal), plan, ct)));
