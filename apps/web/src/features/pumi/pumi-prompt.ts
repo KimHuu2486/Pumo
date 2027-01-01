@@ -1,12 +1,5 @@
 /** Purpose: Rewrite an ambiguous Pumi prompt with a user-selected candidate entity name without auto-sending. */
-
-/** Escapes special regular-expression characters in a literal token.
- * @param value Raw text token.
- * @returns Regex-safe literal string.
- */
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
+import { escapeRegExp } from '../../app/domain/text';
 
 /** Computes the longest shared leading word prefix (case-insensitive) across candidate names.
  * @param candidates Candidate display names in the same group.

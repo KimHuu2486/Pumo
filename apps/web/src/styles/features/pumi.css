@@ -932,10 +932,6 @@
   white-space: nowrap;
 }
 
-.pumi-fact-wallet {
-  display: contents;
-}
-
 @media (max-width: 480px) {
   .pumi-fact-kpis,
   .pumi-fact-kpis--triple,

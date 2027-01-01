@@ -25,15 +25,15 @@ public sealed class PumiTelegramBotTests
     [Fact]
     public void LinkCodeGenerator_ProducesUnambiguousCodesAndDeterministicHashes()
     {
-        var code = TelegramBotLinkCodeGenerator.GenerateCode();
+        var code = BotLinkCodeGenerator.GenerateCode();
         Assert.Equal(8, code.Length);
         Assert.Matches("^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$", code);
         Assert.Equal(
-            TelegramBotLinkCodeGenerator.HashCode(code.ToLowerInvariant()),
-            TelegramBotLinkCodeGenerator.HashCode($"  {code}  "));
+            BotLinkCodeGenerator.HashCode("pumo-telegram-bot", code.ToLowerInvariant()),
+            BotLinkCodeGenerator.HashCode("pumo-telegram-bot", $"  {code}  "));
         Assert.NotEqual(
-            TelegramBotLinkCodeGenerator.HashCode("ABCDEFGH"),
-            TelegramBotLinkCodeGenerator.HashCode("ABCDEFGJ"));
+            BotLinkCodeGenerator.HashCode("pumo-telegram-bot", "ABCDEFGH"),
+            BotLinkCodeGenerator.HashCode("pumo-telegram-bot", "ABCDEFGJ"));
     }
 
     [Fact]

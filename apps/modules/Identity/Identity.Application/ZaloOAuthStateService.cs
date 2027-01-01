@@ -18,7 +18,7 @@ public sealed class ZaloOAuthStateService
     private static readonly string[] WebCallbackPaths =
         ["/zalo-callback.html", "/zalo-callback", "/Pumo/zalo-callback.html", "/Pumo/zalo-callback"];
 
-    private readonly byte[] _signingKeyBytes;
+    private readonly OAuthStateSigner _signer;
     private readonly HashSet<string> _allowedOrigins;
     private readonly HashSet<string> _explicitUris;
     private readonly bool _isDevelopment;
@@ -30,35 +30,9 @@ public sealed class ZaloOAuthStateService
         IReadOnlyCollection<string>? allowedRedirectUris = null,
         bool isDevelopment = false)
     {
-        _signingKeyBytes = SHA256.HashData(Encoding.UTF8.GetBytes($"pumo.zalo.oauth.state.v1:{stateSigningKey}"));
-        _allowedOrigins = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (allowedRedirectOrigins is not null)
-        {
-            foreach (var rawOrigin in allowedRedirectOrigins)
-            {
-                if (Uri.TryCreate(rawOrigin?.Trim(), UriKind.Absolute, out var parsedOrigin) &&
-                    (parsedOrigin.Scheme == Uri.UriSchemeHttps || parsedOrigin.Scheme == Uri.UriSchemeHttp))
-                {
-                    _allowedOrigins.Add(parsedOrigin.GetLeftPart(UriPartial.Authority));
-                }
-            }
-        }
-
-        _explicitUris = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (allowedRedirectUris is not null)
-        {
-            foreach (var rawUri in allowedRedirectUris)
-            {
-                if (Uri.TryCreate(rawUri?.Trim(), UriKind.Absolute, out var parsedUri) &&
-                    (parsedUri.Scheme == Uri.UriSchemeHttps || parsedUri.Scheme == Uri.UriSchemeHttp) &&
-                    string.IsNullOrEmpty(parsedUri.Query) &&
-                    string.IsNullOrEmpty(parsedUri.Fragment))
-                {
-                    _explicitUris.Add(parsedUri.AbsoluteUri);
-                }
-            }
-        }
-
+        _signer = new OAuthStateSigner("pumo.zalo.oauth.state.v1", stateSigningKey);
+        _allowedOrigins = OAuthStateSigner.NormalizeOrigins(allowedRedirectOrigins);
+        _explicitUris = OAuthStateSigner.NormalizeExplicitUris(allowedRedirectUris);
         _isDevelopment = isDevelopment;
     }
 
@@ -121,12 +95,9 @@ public sealed class ZaloOAuthStateService
     {
         var expiresUnix = now.Add(StateLifetime).ToUnixTimeSeconds();
         var nonce = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(12));
-        var redirectHash = Base64UrlEncode(SHA256.HashData(Encoding.UTF8.GetBytes(redirectUri)));
-        var verifierHash = Base64UrlEncode(SHA256.HashData(Encoding.ASCII.GetBytes(codeVerifier)));
-        var payload = $"{mode}|{ownerId:N}|{expiresUnix}|{nonce}|{redirectHash}|{verifierHash}";
-        var encodedPayload = Base64UrlEncode(Encoding.UTF8.GetBytes(payload));
-        var signature = Base64UrlEncode(HMACSHA256.HashData(_signingKeyBytes, Encoding.UTF8.GetBytes(encodedPayload)));
-        return $"{encodedPayload}.{signature}";
+        var redirectHash = OAuthStateSigner.HashRedirectUri(redirectUri);
+        var verifierHash = OAuthStateSigner.Base64UrlEncode(SHA256.HashData(Encoding.ASCII.GetBytes(codeVerifier)));
+        return _signer.SignPayload($"{mode}|{ownerId:N}|{expiresUnix}|{nonce}|{redirectHash}|{verifierHash}");
     }
 
     /// <summary>Verifies an OAuth state token in constant time against expected mode, owner, redirect URI, verifier and clock.</summary>
@@ -139,40 +110,7 @@ public sealed class ZaloOAuthStateService
         DateTimeOffset now)
     {
         const string invalidMessage = "Phiên xác thực Zalo đã hết hạn hoặc không hợp lệ. Vui lòng thử lại.";
-        if (string.IsNullOrWhiteSpace(state) || string.IsNullOrWhiteSpace(codeVerifier))
-        {
-            throw new IdentityRuleException(invalidMessage);
-        }
-
-        var parts = state.Trim().Split('.');
-        if (parts.Length != 2)
-        {
-            throw new IdentityRuleException(invalidMessage);
-        }
-
-        byte[] expectedSignature;
-        byte[] suppliedSignature;
-        try
-        {
-            expectedSignature = HMACSHA256.HashData(_signingKeyBytes, Encoding.UTF8.GetBytes(parts[0]));
-            suppliedSignature = Base64UrlDecode(parts[1]);
-        }
-        catch (FormatException)
-        {
-            throw new IdentityRuleException(invalidMessage);
-        }
-
-        if (!CryptographicOperations.FixedTimeEquals(expectedSignature, suppliedSignature))
-        {
-            throw new IdentityRuleException(invalidMessage);
-        }
-
-        string payload;
-        try
-        {
-            payload = Encoding.UTF8.GetString(Base64UrlDecode(parts[0]));
-        }
-        catch (FormatException)
+        if (string.IsNullOrWhiteSpace(codeVerifier) || !_signer.TryVerifyPayload(state, out var payload))
         {
             throw new IdentityRuleException(invalidMessage);
         }
@@ -194,8 +132,8 @@ public sealed class ZaloOAuthStateService
         byte[] suppliedVerifierHash;
         try
         {
-            suppliedRedirectHash = Base64UrlDecode(segments[4]);
-            suppliedVerifierHash = Base64UrlDecode(segments[5]);
+            suppliedRedirectHash = OAuthStateSigner.Base64UrlDecode(segments[4]);
+            suppliedVerifierHash = OAuthStateSigner.Base64UrlDecode(segments[5]);
         }
         catch (FormatException)
         {
@@ -207,18 +145,5 @@ public sealed class ZaloOAuthStateService
         {
             throw new IdentityRuleException(invalidMessage);
         }
-    }
-
-    private static string Base64UrlEncode(byte[] bytes) =>
-        Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
-
-    private static byte[] Base64UrlDecode(string value)
-    {
-        var padded = value.Replace('-', '+').Replace('_', '/');
-        var remainder = padded.Length % 4;
-        if (remainder == 2) padded += "==";
-        else if (remainder == 3) padded += "=";
-        else if (remainder == 1) throw new FormatException("Invalid Base64url length.");
-        return Convert.FromBase64String(padded);
     }
 }

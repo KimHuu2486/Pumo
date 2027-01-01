@@ -1,7 +1,5 @@
 // Purpose: Implement the Zalo Bot Platform HTTP client and webhook secret verification.
 using System.Net.Http.Json;
-using System.Security.Cryptography;
-using System.Text;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Pumo.Pumi;
@@ -43,26 +41,14 @@ public sealed class ZaloBotHttpClient : IZaloBotClient, IDisposable
         }
 
         _endpoint = BuildSendMessageEndpoint(options.ApiBaseUrl, options.Token);
-        _expectedSecretHash = SHA256.HashData(Encoding.UTF8.GetBytes(options.WebhookSecret.Trim()));
+        _expectedSecretHash = BotHttpClientHelpers.HashWebhookSecret(options.WebhookSecret);
         BotUsername = string.IsNullOrWhiteSpace(options.BotUsername) ? null : options.BotUsername.Trim();
-        _http = new HttpClient(new SocketsHttpHandler
-        {
-            PooledConnectionLifetime = TimeSpan.FromMinutes(2)
-        })
-        {
-            Timeout = TimeSpan.FromSeconds(15)
-        };
+        _http = BotHttpClientHelpers.CreatePooledClient();
     }
 
     /// <summary>Builds the Zalo Bot <c>sendMessage</c> endpoint URL, preserving literal <c>:</c> token separators.</summary>
-    public static string BuildSendMessageEndpoint(string apiBaseUrl, string token)
-    {
-        var baseUrl = string.IsNullOrWhiteSpace(apiBaseUrl)
-            ? "https://bot-api.zapps.me"
-            : apiBaseUrl.Trim().TrimEnd('/');
-        var escapedToken = string.Join(':', token.Trim().Split(':').Select(Uri.EscapeDataString));
-        return $"{baseUrl}/bot{escapedToken}/sendMessage";
-    }
+    public static string BuildSendMessageEndpoint(string apiBaseUrl, string token) =>
+        BotHttpClientHelpers.BuildMethodEndpoint(apiBaseUrl, "https://bot-api.zapps.me", token, "sendMessage");
 
     /// <inheritdoc />
     public bool IsConfigured => true;
@@ -71,16 +57,8 @@ public sealed class ZaloBotHttpClient : IZaloBotClient, IDisposable
     public string? BotUsername { get; }
 
     /// <inheritdoc />
-    public bool VerifyWebhookSecret(string? providedSecret)
-    {
-        if (string.IsNullOrEmpty(providedSecret))
-        {
-            return false;
-        }
-
-        var actualHash = SHA256.HashData(Encoding.UTF8.GetBytes(providedSecret.Trim()));
-        return CryptographicOperations.FixedTimeEquals(_expectedSecretHash, actualHash);
-    }
+    public bool VerifyWebhookSecret(string? providedSecret) =>
+        BotHttpClientHelpers.VerifyWebhookSecret(_expectedSecretHash, providedSecret);
 
     /// <inheritdoc />
     public async Task SendMessageAsync(string chatId, string text, CancellationToken ct = default)
@@ -89,31 +67,7 @@ public sealed class ZaloBotHttpClient : IZaloBotClient, IDisposable
             _endpoint,
             new { chat_id = chatId, text },
             ct);
-        response.EnsureSuccessStatusCode();
-
-        var body = await response.Content.ReadAsStringAsync(ct);
-        if (string.IsNullOrWhiteSpace(body)) return;
-        try
-        {
-            using var doc = System.Text.Json.JsonDocument.Parse(body);
-            if (doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object &&
-                doc.RootElement.TryGetProperty("ok", out var okProp) &&
-                okProp.ValueKind == System.Text.Json.JsonValueKind.False)
-            {
-                var status = System.Net.HttpStatusCode.BadGateway;
-                if (doc.RootElement.TryGetProperty("error_code", out var codeProp) &&
-                    codeProp.TryGetInt32(out var code) &&
-                    code is >= 400 and <= 599)
-                {
-                    status = (System.Net.HttpStatusCode)code;
-                }
-                throw new HttpRequestException($"Zalo Bot API returned ok=false ({(int)status}).", null, status);
-            }
-        }
-        catch (System.Text.Json.JsonException)
-        {
-            // Non-JSON 2xx response is treated as accepted.
-        }
+        await BotHttpClientHelpers.EnsureBotApiOkAsync(response, "Zalo", ct);
     }
 
     /// <summary>Disposes the underlying HTTP client.</summary>

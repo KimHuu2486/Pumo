@@ -109,15 +109,12 @@
   --surface-tint-deep: var(--brand-soft);
   --surface-input: var(--surface);
   --surface-track: var(--surface-2);
-  --surface-track-hero: var(--surface-2);
-  --surface-segmented: var(--surface-2);
   --surface-paused: var(--surface-2);
   --surface-closed: var(--surface-2);
   --surface-tooltip: var(--ink);
   --surface-header: var(--paper);
   --surface-bottom-nav: var(--surface);
   --surface-pumi-gradient: var(--surface);
-  --surface-hero-gradient: var(--surface);
   --surface-login-welcome: var(--surface);
   --surface-focus-target: var(--brand-soft);
 
@@ -137,7 +134,6 @@
   --mobile-nav-active-bg: var(--brand-soft);
 
   --money-positive: var(--pos);
-  --money-negative: var(--ink);
   --status-ok-bg: var(--brand-soft);
   --status-ok-text: var(--brand-text);
   --status-warn-bg: var(--warn-bg);
@@ -153,17 +149,11 @@
   --status-dot-bg: var(--neg);
   --unread-stripe: var(--brand);
 
-  --chart-grid: var(--line);
-  --chart-income: var(--chart-series-income);
-  --chart-expense: var(--chart-series-expense);
-  --chart-crosshair: var(--ink-3);
-
   --card-shadow: none;
   --shadow-popover: var(--shadow-float);
   --shadow-dialog: var(--shadow-modal);
   --shadow-auth: none;
   --shadow-primary: none;
-  --shadow-segmented: none;
   --shadow-bottom-nav: 0 -1px 0 var(--line);
   --shadow-fab: var(--shadow-float);
   --dialog-backdrop: rgb(16 25 20 / 0.42);

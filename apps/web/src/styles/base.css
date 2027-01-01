@@ -64,9 +64,7 @@ textarea {
   outline-offset: 2px;
 }
 
-.tabular,
-.amount,
-.currency-num {
+.amount {
   font-variant-numeric: tabular-nums;
 }
 

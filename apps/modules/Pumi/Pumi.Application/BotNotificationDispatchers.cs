@@ -9,31 +9,22 @@ public sealed class PumiTelegramNotificationDispatcher(
     ITelegramBotClient? botClient = null) : INotificationBotDispatcher
 {
     /// <inheritdoc />
-    public async Task TryNotifyAsync(Guid userId, string kind, string title, string message, CancellationToken ct = default)
-    {
-        if (botClient?.IsConfigured != true)
-        {
-            return;
-        }
-
-        try
-        {
-            var link = await store.FindLinkByUserAsync(userId, ct);
-            if (link is null || !link.AlertsEnabled || string.IsNullOrWhiteSpace(link.TelegramChatId))
+    public Task TryNotifyAsync(Guid userId, string kind, string title, string message, CancellationToken ct = default) =>
+        BotAlertFormatter.TrySendAsync(
+            botClient?.IsConfigured == true,
+            async token =>
             {
-                return;
-            }
-
-            var text = BotAlertFormatter.Format(kind, title, message, 3500);
-            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeoutCts.CancelAfter(TimeSpan.FromSeconds(4));
-            await botClient.SendMessageAsync(link.TelegramChatId, text, ct: timeoutCts.Token);
-        }
-        catch
-        {
-            // Proactive Telegram alerts are best-effort and must never break notification publishing.
-        }
-    }
+                var link = await store.FindLinkByUserAsync(userId, token);
+                return link is { AlertsEnabled: true } && !string.IsNullOrWhiteSpace(link.TelegramChatId)
+                    ? link.TelegramChatId
+                    : null;
+            },
+            (chatId, text, token) => botClient!.SendMessageAsync(chatId, text, ct: token),
+            kind,
+            title,
+            message,
+            3500,
+            ct);
 }
 
 /// <summary>Best-effort dispatcher pushing newly activated notifications to a user's linked Zalo Bot chat.</summary>
@@ -42,35 +33,53 @@ public sealed class PumiZaloNotificationDispatcher(
     IZaloBotClient? botClient = null) : INotificationBotDispatcher
 {
     /// <inheritdoc />
-    public async Task TryNotifyAsync(Guid userId, string kind, string title, string message, CancellationToken ct = default)
-    {
-        if (botClient?.IsConfigured != true)
-        {
-            return;
-        }
-
-        try
-        {
-            var link = await store.FindLinkByUserAsync(userId, ct);
-            if (link is null || !link.AlertsEnabled || string.IsNullOrWhiteSpace(link.ZaloChatId))
+    public Task TryNotifyAsync(Guid userId, string kind, string title, string message, CancellationToken ct = default) =>
+        BotAlertFormatter.TrySendAsync(
+            botClient?.IsConfigured == true,
+            async token =>
             {
-                return;
-            }
-
-            var text = BotAlertFormatter.Format(kind, title, message, BotReplyFormatter.ZaloLimit);
-            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeoutCts.CancelAfter(TimeSpan.FromSeconds(4));
-            await botClient.SendMessageAsync(link.ZaloChatId, text, ct: timeoutCts.Token);
-        }
-        catch
-        {
-            // Proactive Zalo alerts are best-effort and must never break notification publishing.
-        }
-    }
+                var link = await store.FindLinkByUserAsync(userId, token);
+                return link is { AlertsEnabled: true } && !string.IsNullOrWhiteSpace(link.ZaloChatId)
+                    ? link.ZaloChatId
+                    : null;
+            },
+            (chatId, text, token) => botClient!.SendMessageAsync(chatId, text, ct: token),
+            kind,
+            title,
+            message,
+            BotReplyFormatter.ZaloLimit,
+            ct);
 }
 
 internal static class BotAlertFormatter
 {
+    public static async Task TrySendAsync(
+        bool configured,
+        Func<CancellationToken, Task<string?>> resolveChatId,
+        Func<string, string, CancellationToken, Task> send,
+        string kind,
+        string title,
+        string message,
+        int maxLength,
+        CancellationToken ct)
+    {
+        if (!configured) return;
+        try
+        {
+            var chatId = await resolveChatId(ct);
+            if (string.IsNullOrWhiteSpace(chatId)) return;
+
+            var text = Format(kind, title, message, maxLength);
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(4));
+            await send(chatId, text, timeoutCts.Token);
+        }
+        catch
+        {
+            // Proactive bot alerts are best-effort and must never break notification publishing.
+        }
+    }
+
     /// <summary>Formats a plain-text Vietnamese alert within the destination length limit.</summary>
     public static string Format(string kind, string title, string message, int maxLength)
     {

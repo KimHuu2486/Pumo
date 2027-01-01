@@ -25,15 +25,15 @@ public sealed class PumiZaloBotTests
     [Fact]
     public void LinkCodeGenerator_ProducesUnambiguousCodesAndDeterministicHashes()
     {
-        var code = ZaloBotLinkCodeGenerator.GenerateCode();
+        var code = BotLinkCodeGenerator.GenerateCode();
         Assert.Equal(8, code.Length);
         Assert.Matches("^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$", code);
         Assert.Equal(
-            ZaloBotLinkCodeGenerator.HashCode(code.ToLowerInvariant()),
-            ZaloBotLinkCodeGenerator.HashCode($"  {code}  "));
+            BotLinkCodeGenerator.HashCode("pumo-zalo-bot", code.ToLowerInvariant()),
+            BotLinkCodeGenerator.HashCode("pumo-zalo-bot", $"  {code}  "));
         Assert.NotEqual(
-            ZaloBotLinkCodeGenerator.HashCode("ABCDEFGH"),
-            ZaloBotLinkCodeGenerator.HashCode("ABCDEFGJ"));
+            BotLinkCodeGenerator.HashCode("pumo-zalo-bot", "ABCDEFGH"),
+            BotLinkCodeGenerator.HashCode("pumo-zalo-bot", "ABCDEFGJ"));
     }
 
     [Fact]

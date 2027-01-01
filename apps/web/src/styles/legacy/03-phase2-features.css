@@ -369,10 +369,6 @@
   color: var(--status-warn-text);
   background: var(--status-warn-bg);
 }
-.phase2-badge--upcoming {
-  color: var(--green);
-  background: var(--surface-tint-strong);
-}
 .phase2-badge--closed {
   color: var(--muted);
   background: var(--surface-closed);

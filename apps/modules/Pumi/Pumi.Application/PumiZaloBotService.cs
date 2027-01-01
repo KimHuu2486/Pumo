@@ -1,8 +1,5 @@
 // Purpose: Coordinate Zalo Pumi Bot account pairing, webhook idempotency, draft confirmation and assistant Q&A.
 using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
-using System.Text.RegularExpressions;
 using Pumo.BuildingBlocks;
 using Pumo.Ledger;
 using Pumo.Planning;
@@ -55,7 +52,7 @@ public interface IZaloBotStore : IBotDeliveryStore
 }
 
 /// <summary>Application service powering Zalo Pumi Bot pairing, quick expense logging and Q&amp;A via existing Pumi workflows.</summary>
-public sealed partial class PumiZaloBotService(
+public sealed class PumiZaloBotService(
     IUnitOfWork unitOfWork,
     IZaloBotStore store,
     PumiAssistantService assistant,
@@ -131,9 +128,9 @@ public sealed partial class PumiZaloBotService(
         }
 
         var now = clock.GetUtcNow();
-        var code = ZaloBotLinkCodeGenerator.GenerateCode();
-        var hash = ZaloBotLinkCodeGenerator.HashCode(code);
-        var expiresAt = now.Add(ZaloBotLinkCodeGenerator.DefaultLifetime);
+        var code = BotLinkCodeGenerator.GenerateCode();
+        var hash = BotLinkCodeGenerator.HashCode("pumo-zalo-bot", code);
+        var expiresAt = now.Add(BotLinkCodeGenerator.DefaultLifetime);
 
         await unitOfWork.ExecuteInTransactionAsync(async token =>
         {
@@ -187,7 +184,7 @@ public sealed partial class PumiZaloBotService(
                 var link = await store.FindLinkByChatAsync(incoming.ChatId, token);
                 return (link?.UserId, link?.LinkedAt);
             },
-            async () => new BotReply(await BuildReplyAsync(incoming, ct), PairingCommand: IsPairingCommand(incoming.Text)),
+            async () => new BotReply(await BuildReplyAsync(incoming, ct), PairingCommand: PumiBotCommon.IsPairingCommand(incoming.Text, allowStartCommand: false)),
             async reply =>
             {
                 if (!string.IsNullOrWhiteSpace(reply.Text))
@@ -195,15 +192,12 @@ public sealed partial class PumiZaloBotService(
             }, ct, onRejected);
     }
 
-    private static bool IsPairingCommand(string text) =>
-        LinkCommandPattern().IsMatch(text.Trim()) || text.Trim().ToLowerInvariant() is "/ngat" or "/unlink";
-
     private async Task<string> BuildReplyAsync(ZaloBotIncomingMessage incoming, CancellationToken ct)
     {
         var text = incoming.Text.Trim();
         var lower = text.ToLowerInvariant();
 
-        var linkMatch = LinkCommandPattern().Match(text);
+        var linkMatch = PumiBotCommon.ZaloLinkCommandPattern().Match(text);
         if (linkMatch.Success)
         {
             return await HandleLinkCommandAsync(incoming, linkMatch.Groups["code"].Value, ct);
@@ -259,7 +253,7 @@ public sealed partial class PumiZaloBotService(
                 return await HandleCancelDraftAsync(link, pendingDraftId, ct);
             }
 
-            var confirmMatch = ConfirmCommandPattern().Match(text);
+            var confirmMatch = PumiBotCommon.ConfirmCommandPattern().Match(text);
             if (confirmMatch.Success)
             {
                 int? walletIndex = null;
@@ -278,7 +272,7 @@ public sealed partial class PumiZaloBotService(
 
     private async Task<string> HandleLinkCommandAsync(ZaloBotIncomingMessage incoming, string rawCode, CancellationToken ct)
     {
-        var hash = ZaloBotLinkCodeGenerator.HashCode(rawCode);
+        var hash = BotLinkCodeGenerator.HashCode("pumo-zalo-bot", rawCode);
         var now = clock.GetUtcNow();
 
         return await unitOfWork.ExecuteInTransactionAsync(async token =>
@@ -330,27 +324,7 @@ public sealed partial class PumiZaloBotService(
 
     private async Task<string> HandleCancelDraftAsync(ZaloBotLink link, Guid draftId, CancellationToken ct)
     {
-        var alreadySaved = false;
-        try
-        {
-            alreadySaved = (await assistant.ReadDraftAsync(link.UserId, draftId, ct)).TransactionId.HasValue;
-        }
-        catch (DraftRuleException)
-        {
-            // Missing draft: fall through to the cancel path, which clears the pointer.
-        }
-
-        if (!alreadySaved)
-        {
-            try
-            {
-                await draftWorkflow.CancelAsync(link.UserId, draftId, ct);
-            }
-            catch (DraftRuleException)
-            {
-                // Draft may already be cancelled or confirmed on web; clear the stale pointer cleanly.
-            }
-        }
+        var alreadySaved = await PumiBotCommon.CancelDraftAsync(assistant, draftWorkflow, link.UserId, draftId, ct);
 
         link.PendingDraftId = null;
         link.LastInteractionAt = clock.GetUtcNow();
@@ -391,31 +365,10 @@ public sealed partial class PumiZaloBotService(
         }
 
         var wallets = draft.CandidateSourceWallets ?? [];
-        Guid? sourceWalletId = null;
-        if (walletIndex.HasValue)
+        var (sourceWalletId, walletError, _) = PumiBotCommon.ResolveDraftSourceWallet(draft, walletIndex);
+        if (walletError is not null)
         {
-            if (wallets.Count == 0 && draft.SourceWalletId.HasValue)
-            {
-                sourceWalletId = draft.SourceWalletId.Value;
-            }
-            else if (walletIndex.Value <= wallets.Count)
-            {
-                sourceWalletId = wallets[walletIndex.Value - 1].Id;
-            }
-            else
-            {
-                return wallets.Count > 0
-                    ? $"Không có ví số {walletIndex.Value}. Hãy chọn từ 1 đến {wallets.Count}."
-                    : $"Không có ví số {walletIndex.Value}.";
-            }
-        }
-        else if (draft.SourceWalletId.HasValue)
-        {
-            sourceWalletId = draft.SourceWalletId.Value;
-        }
-        else if (wallets.Count == 1)
-        {
-            sourceWalletId = wallets[0].Id;
+            return walletError;
         }
 
         if (!sourceWalletId.HasValue)
@@ -460,36 +413,18 @@ public sealed partial class PumiZaloBotService(
         }
         catch (FluentValidation.ValidationException ex)
         {
-            return FirstValidationMessage(ex);
+            return PumiBotCommon.FirstValidationMessage(ex);
         }
     }
 
-    private static string FirstValidationMessage(FluentValidation.ValidationException ex) =>
-        ex.Errors.Select(e => e.ErrorMessage).FirstOrDefault(m => !string.IsNullOrWhiteSpace(m)) ?? ex.Message;
-
     private async Task<string> HandleAssistantQueryAsync(ZaloBotLink link, ZaloBotIncomingMessage incoming, CancellationToken ct)
     {
-        var requestId = DeriveRequestId(incoming.MessageId);
-        PumiAssistantResponse response;
-        try
+        var requestId = PumiBotCommon.DeriveRequestId("zalo-bot-msg", incoming.MessageId);
+        var (response, errorMessage) = await PumiBotCommon.TryQueryAssistantAsync(
+            assistant, link.UserId, requestId, incoming.Text, link.ConversationId, ct);
+        if (response is null)
         {
-            response = await assistant.QueryAsync(link.UserId, requestId, incoming.Text.Trim(), ct, link.ConversationId);
-        }
-        catch (DomainRuleException ex)
-        {
-            return ex.Message;
-        }
-        catch (FluentValidation.ValidationException ex)
-        {
-            return FirstValidationMessage(ex);
-        }
-        catch (PumiProviderBusyException ex)
-        {
-            return $"Pumi đang bận, bạn thử lại sau {ex.RetryAfterSeconds} giây nhé.";
-        }
-        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException && !ct.IsCancellationRequested)
-        {
-            return "Pumi tạm thời chưa phản hồi được. Bạn thử lại sau ít phút nhé.";
+            return errorMessage!;
         }
 
         link.LastInteractionAt = clock.GetUtcNow();
@@ -520,21 +455,4 @@ public sealed partial class PumiZaloBotService(
             if (!await store.UpdateConversationAsync(link, nextConversation, token))
                 throw new PairingChangedException();
         }, ct: ct);
-
-    private static Guid DeriveRequestId(string? messageId)
-    {
-        if (string.IsNullOrWhiteSpace(messageId))
-        {
-            return Guid.NewGuid();
-        }
-
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"zalo-bot-msg:{messageId.Trim()}"));
-        return new Guid(hash.AsSpan(0, 16));
-    }
-
-    [GeneratedRegex(@"^/?(?:ketnoi|link)\s+(?<code>[A-Za-z0-9]{6,12})\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 250)]
-    private static partial Regex LinkCommandPattern();
-
-    [GeneratedRegex(@"^(?:ok|xác\s+nhận|xac\s+nhan|lưu|luu|đồng\s+ý|dong\s+y)(?:\s+(?<idx>\d{1,2}))?\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 250)]
-    private static partial Regex ConfirmCommandPattern();
 }

@@ -344,22 +344,9 @@
   border: 0;
 }
 
-.chip--ok,
 .phase2-badge--ok {
   background: var(--brand-soft);
   color: var(--brand-text);
-}
-
-.chip--warn,
-.phase2-badge--warn {
-  background: var(--warn-bg);
-  color: var(--warn);
-}
-
-.chip--bad,
-.phase2-badge--bad {
-  background: var(--danger-bg);
-  color: var(--neg);
 }
 
 .phase2-badge--overdue {
@@ -372,19 +359,13 @@
   color: var(--warn);
 }
 
-.phase2-badge--upcoming {
-  background: var(--brand-soft);
-  color: var(--brand-text);
-}
-
 .phase2-badge--closed {
   background: var(--surface-2);
   color: var(--muted);
 }
 
 /* Cards & Surfaces (16px radius, border only, no shadow) */
-.phase2-card,
-.surface-card {
+.phase2-card {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
