@@ -304,6 +304,7 @@ describe(
       'fetches server totals when the snapshot flags the cap with fewer than 5,000 rows',
       /** Verifies the cap flag overrides a short local list. @returns Promise settling after assertions. */ async () => {
         const ledger = buildLedgerWithCount(10);
+
         ledger.hitEntryCap = true;
         fetchLedgerReportMock.mockResolvedValue([]);
 
@@ -334,6 +335,13 @@ describe(
             undefined,
         );
         const ledger = buildLedgerWithCount(10);
+        ledger.transactions.push({
+          ...ledger.transactions[0]!,
+          id: 'prior',
+          sequence: 11,
+          occurredAt: '2026-10-30T09:00:00+07:00',
+          amount: 8000,
+        });
 
         await act(
           /** Renders uncapped ReportComparison. @returns No value. */ () => {
@@ -354,6 +362,16 @@ describe(
         expect(fetchLedgerReportMock).not.toHaveBeenCalled();
         const summary = container.querySelector('.phase2-summary');
         expect(summary?.textContent).toContain('10.000');
+        expect(summary?.textContent).toContain('8.000');
+        expect(summary?.textContent).toContain('+2.000');
+        await submitComparison(container, {
+          from: '2026-10-01',
+          to: '2026-10-15',
+        });
+        expect(
+          container.querySelector('.compare-empty')?.textContent,
+        ).toContain('chưa có giao dịch');
+        expect(container.querySelector('.compare-change')).toBeNull();
       },
     );
 

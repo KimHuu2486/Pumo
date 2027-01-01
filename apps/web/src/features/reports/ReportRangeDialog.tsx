@@ -2,7 +2,12 @@
 import { useState } from 'react';
 import type { ChangeEvent, FormEvent, JSX } from 'react';
 import { validateRange } from '../../app/domain/prototype-selectors';
-import { MIN_REPORT_DATE } from '../../app/domain/dates';
+import {
+  MIN_REPORT_DATE,
+  startOfCalendarWeek,
+  startOfCalendarMonth,
+  addCalendarDays,
+} from '../../app/domain/dates';
 import { errorMessage } from '../../app/workspace-context';
 import { Field } from '../../components/FormField';
 import { Modal } from '../../components/Modal';
@@ -21,6 +26,14 @@ export function ReportRangeDialog({
   onClose,
   onApply,
 }: RangeProps): JSX.Element {
+  const month = startOfCalendarMonth(maxDate);
+  const last = addCalendarDays(month, -1);
+  const presets = [
+    { name: 'Tuần này', from: startOfCalendarWeek(maxDate), to: maxDate },
+    { name: 'Tháng này', from: month, to: maxDate },
+    { name: 'Tháng trước', from: startOfCalendarMonth(last), to: last },
+    { name: 'Năm nay', from: maxDate.slice(0, 4) + '-01-01', to: maxDate },
+  ];
   const [draft, setDraft] = useState({ from, to });
   const [error, setError] = useState('');
   /** Edit an unapplied date. @param event Date change. @returns No value. */
@@ -52,6 +65,31 @@ export function ReportRangeDialog({
   return (
     <Modal title="Khoảng ngày báo cáo" onClose={onClose}>
       <form noValidate onSubmit={submit}>
+        <div className="report-presets">
+          {presets.map(
+            /** Choose a calendar range before applying. @param preset Date option. @returns Range button. */ (
+              preset,
+            ) =>
+              preset.from >= MIN_REPORT_DATE && (
+                <button
+                  type="button"
+                  key={preset.name}
+                  className="secondary"
+                  aria-pressed={
+                    draft.from === preset.from && draft.to === preset.to
+                  }
+                  onClick={
+                    /** Fill both calendar inputs. @returns Nothing. */ () => {
+                      setDraft({ from: preset.from, to: preset.to });
+                      setError('');
+                    }
+                  }
+                >
+                  {preset.name}
+                </button>
+              ),
+          )}
+        </div>
         <div className="form-grid">
           <Field label="Từ ngày" id="report-from">
             <input

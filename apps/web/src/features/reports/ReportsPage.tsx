@@ -1,13 +1,12 @@
 /** Purpose: Render date-scoped financial reports, interactive summary KPIs and history drill-down. */
 import { useCallback, useMemo, useState } from 'react';
 import type { JSX } from 'react';
-import { getLatestReportDate } from '../../app/domain/dates';
 import {
-  DELETED_GOAL_LABEL,
-  getVisibleGoal,
-} from '../../app/domain/phase2-selectors';
+  getLatestReportDate,
+  formatBudgetPeriod,
+} from '../../app/domain/dates';
+
 import {
-  formatDate,
   getDefaultReportRange,
   getReport,
   validateRange,
@@ -16,13 +15,16 @@ import { navigate } from '../../app/hash-router';
 import type { FinancialSnapshot as PrototypeState } from '../../app/models/index';
 import { Icon } from '../../components/Button';
 import { PageHeader } from '../../components/FeatureUI';
-import { FigureRow, KpiFigure, MoneyHero } from '../../components/MoneyHero';
+import { BalanceSummary } from '../../components/BalanceSummary';
+
+import { ReportInsights } from './ReportInsights';
 import { CashflowChart } from './CashflowChart';
 import {
   ExpenseBreakdown,
   type ExpenseBreakdownSlice,
 } from './ExpenseBreakdown';
 import { ReportComparison } from './ReportComparison';
+import { serverParts, sumServerReportGroups } from './report-metrics';
 import { ReportRangeDialog } from './ReportRangeDialog';
 import { useServerReport } from './use-server-report';
 
@@ -72,54 +74,13 @@ export function ReportsPage({
       if (!hitEntryCap || !activeGroups || !('goals' in state)) {
         return localReport;
       }
-      let income = 0;
-      let expense = 0;
-      const merged = new Map<
-        string,
-        {
-          purposeId: string;
-          goalId?: string;
-          name: string;
-          amount: number;
-          color: string;
-        }
-      >();
-      for (const group of activeGroups) {
-        if (!group.isExpense) {
-          income += group.totalVnd;
-          continue;
-        }
-        expense += group.totalVnd;
-        const key = group.goalId ?? group.purposeWalletId ?? 'pending';
-        let name = 'Chưa phân loại';
-        let color = '#7a8695';
-        for (const item of state.purposes) {
-          if (item.id === key) {
-            name = item.status === 'deleted' ? 'Ví đã xóa' : item.name;
-            color = item.color;
-          }
-        }
-        if (group.goalId) {
-          const goal = getVisibleGoal(state.goals, group.goalId);
-          name = goal?.name ?? DELETED_GOAL_LABEL;
-          color = goal?.color ?? '#7a8695';
-        }
-        const existing = merged.get(key) ?? {
-          purposeId: group.purposeWalletId ?? key,
-          ...(group.goalId ? { goalId: group.goalId } : {}),
-          name,
-          amount: 0,
-          color,
-        };
-        existing.amount += group.totalVnd;
-        merged.set(key, existing);
-      }
+      const { income, expense } = sumServerReportGroups(activeGroups);
       return {
         ...localReport,
         income,
         expense,
         net: income - expense,
-        breakdown: [...merged.values()],
+        breakdown: serverParts(activeGroups, state),
       };
     },
     [hitEntryCap, activeGroups, state, localReport],
@@ -153,7 +114,8 @@ export function ReportsPage({
    */
   function selectBreakdown(slice: ExpenseBreakdownSlice): void {
     const params = new URLSearchParams({ from, to, type: 'expense' });
-    if (slice.kind === 'purpose' && slice.id) {
+    if (slice.kind === 'source' && slice.id) params.set('sourceId', slice.id);
+    else if (slice.kind === 'purpose' && slice.id) {
       params.set('purposeId', slice.id);
     } else if (slice.kind === 'goal' && slice.id) {
       params.set('goalId', slice.id);
@@ -190,9 +152,7 @@ export function ReportsPage({
             aria-label="Chọn khoảng ngày báo cáo"
           >
             <Icon name="calendar" />
-            <span>
-              {formatDate(from)} – {formatDate(to)}
-            </span>
+            <span>{formatBudgetPeriod({ start: from, end: to })}</span>
             <Icon name="down" />
           </button>
         }
@@ -207,46 +167,57 @@ export function ReportsPage({
       {loadingServer ? (
         <p role="status">Đang tải báo cáo…</p>
       ) : (
-        <section className="report-summary" aria-label="Tổng thu chi trong kỳ">
-          <FigureRow
-            hero={
-              <MoneyHero
-                label="Chênh lệch Thu − Chi"
-                amount={report.net}
-                sign="auto"
-              />
-            }
+        !emptyPeriod && (
+          <section
+            className="report-summary"
+            aria-label="Tổng thu chi trong kỳ"
           >
-            <KpiFigure
-              label="Tổng thu"
-              amount={report.income}
-              tone="pos"
-              href={drillHref('income')}
-              linkLabel="Xem giao dịch thu"
-            />
-            <KpiFigure
-              label="Tổng chi"
-              amount={report.expense}
-              tone="neg"
-              href={drillHref('expense')}
-              linkLabel="Xem giao dịch chi"
-            />
-          </FigureRow>
-          {share && (
-            <div className="report-ratio">
-              <div>
-                <span
-                  style={{
-                    width: `${Math.min(100, (100 * report.expense) / report.income)}%`,
-                  }}
-                />
-              </div>
-              <p>
-                Đã chi <strong>{share}</strong> thu nhập
-              </p>
-            </div>
-          )}
-        </section>
+            <BalanceSummary
+              label={report.net < 0 ? 'Chi vượt thu' : 'Còn lại sau chi tiêu'}
+              amount={Math.abs(report.net)}
+              note={report.income === 0 ? 'Chưa có thu nhập' : null}
+              first={[
+                <a
+                  key="income"
+                  aria-label="Xem giao dịch thu"
+                  href={drillHref('income')}
+                >
+                  Tổng thu <Icon name="arrow" />
+                </a>,
+                report.income,
+              ]}
+              second={[
+                <a
+                  key="expense"
+                  aria-label="Xem giao dịch chi"
+                  href={drillHref('expense')}
+                >
+                  Tổng chi <Icon name="arrow" />
+                </a>,
+                report.expense,
+              ]}
+            >
+              {share && (
+                <div className="report-ratio" data-deficit={report.net < 0}>
+                  <div>
+                    <span
+                      style={{
+                        width:
+                          Math.min(
+                            100,
+                            (100 * report.expense) / report.income,
+                          ) + '%',
+                      }}
+                    />
+                  </div>
+                  <p>
+                    Đã chi <strong>{share}</strong> thu nhập
+                  </p>
+                </div>
+              )}
+            </BalanceSummary>
+          </section>
+        )
       )}
 
       {!loadingServer && emptyPeriod && (
@@ -267,21 +238,30 @@ export function ReportsPage({
 
       {hitEntryCap && (
         <p className="empty-notice" role="status">
-          Tài khoản có trên 5.000 giao dịch: tổng thu, tổng chi và cơ cấu danh
-          mục được tổng hợp trực tiếp từ máy chủ; biểu đồ theo ngày hiển thị tối
-          đa 5.000 giao dịch gần nhất.
+          Biểu đồ dòng tiền chỉ gồm 5.000 giao dịch gần nhất. Tổng thu, tổng chi
+          và cơ cấu theo mục đích dùng số liệu tổng hợp từ máy chủ.
         </p>
       )}
 
       {!loadingServer && !emptyPeriod && (
-        <div className="report-charts">
-          <CashflowChart report={report} variant="range" />
-          <ExpenseBreakdown report={report} onSelect={selectBreakdown} />
-        </div>
+        <>
+          <div className="report-charts">
+            <CashflowChart key={from + to} report={report} variant="range" />
+            <ExpenseBreakdown
+              key={from + to}
+              sources={hitEntryCap ? undefined : state.sources}
+              report={report}
+              onSelect={selectBreakdown}
+            />
+          </div>
+          <ReportInsights report={report} partial={hitEntryCap} />
+        </>
       )}
 
-      {phase2 && (
+      {phase2 && !loadingServer && (
         <ReportComparison
+          key={from + to}
+          currentParts={report.breakdown}
           state={state}
           from={from}
           to={to}

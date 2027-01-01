@@ -2,21 +2,27 @@
 import { useContext, useEffect, useState } from 'react';
 import type { ChangeEvent, FormEvent, JSX } from 'react';
 import {
-  type ApiSpendingGroupDto,
   LEDGER_RECENT_ENTRIES_CAP,
   fetchLedgerReport,
 } from '../../app/adapters/http/ledger-api';
+import {
+  type Part,
+  type ReportTotals,
+  deltas,
+  serverParts,
+  sumServerReportGroups,
+  previousRange,
+} from './report-metrics';
 import { ApiError, apiMode } from '../../app/data/api-client';
 import type { FinancialSnapshot } from '../../app/models/index';
 import {
-  getDefaultReportRange,
   getReport,
   validateRange,
   getLatestReportDate,
 } from '../../app/domain/prototype-selectors';
 import {
   addCalendarDays,
-  formatDate,
+  formatBudgetPeriod,
   MIN_REPORT_DATE,
 } from '../../app/domain/dates';
 import { formatMoney } from '../../app/domain/money';
@@ -24,50 +30,28 @@ import { WorkspaceContext, errorMessage } from '../../app/workspace-context';
 import { Field } from '../../components/FormField';
 import { Icon } from '../../components/Button';
 
-export interface ReportTotals {
-  income: number;
-  expense: number;
-}
-
-/** Sums server-aggregated report groups into total income and expense VND values.
- * @param groups Server report groups returned by `/api/v1/ledger/report`.
- * @returns Aggregated income and expense totals.
- */
-function sumServerReportGroups(
-  groups: readonly ApiSpendingGroupDto[],
-): ReportTotals {
-  let income = 0;
-  let expense = 0;
-  for (const group of groups) {
-    if (group.isExpense) {
-      expense += group.totalVnd;
-    } else {
-      income += group.totalVnd;
-    }
-  }
-  return { income, expense };
-}
-
+export type { ReportTotals } from './report-metrics';
 /** Compute comparisons only after valid user confirmation. @param props Shared ledger, active range and optional pre-fetched server totals. @returns Comparison form and derived totals. */
 export function ReportComparison({
   state,
   from,
   to,
   currentTotals,
+  currentParts,
 }: {
   state: FinancialSnapshot;
   from: string;
   to: string;
   currentTotals?: ReportTotals;
+  currentParts?: Part[];
 }): JSX.Element {
+  const [editing, setEditing] = useState(false);
   const workspace = useContext(WorkspaceContext);
   const token = workspace?.token ?? '';
   const clearSession = workspace?.clearSession;
   const [draft, setDraft] = useState(
-    /** Runs the callback for the current operation. @returns Result of the operation. */ () => ({
-      from: state.period.start,
-      to: getDefaultReportRange(state).to,
-    }),
+    /** Runs the callback for the current operation. @returns Result of the operation. */ () =>
+      previousRange(from, to),
   );
   const [range, setRange] = useState<{ from: string; to: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -112,7 +96,10 @@ export function ReportComparison({
             const [compareGroups, currentGroups] = responses;
             setServerComparison({
               key: requestKey,
-              previous: sumServerReportGroups(compareGroups),
+              previous: {
+                ...sumServerReportGroups(compareGroups),
+                parts: serverParts(compareGroups, state),
+              },
               ...(currentGroups
                 ? { current: sumServerReportGroups(currentGroups) }
                 : {}),
@@ -146,19 +133,26 @@ export function ReportComparison({
       range,
       requestKey,
       needsCurrentFetch,
-      state.transactions,
+      state,
     ],
   );
 
   /** Edit one comparison bound. @param event Date input event. @returns Nothing. */
   function change(event: ChangeEvent<HTMLInputElement>): void {
+    setError('');
     setDraft({ ...draft, [event.target.name]: event.target.value });
   }
   /** Validate the whole range before displaying results. @param event Form submission. @returns Nothing. */
   function compare(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
+    applyComparison();
+  }
+  /** Compare the chosen dates. @returns Nothing. */ function applyComparison() {
     try {
       validateRange(draft.from, draft.to, getLatestReportDate(state));
+      if (draft.from === from && draft.to === to)
+        throw new Error('Hãy chọn khoảng ngày khác kỳ đang xem.');
+      setEditing(false);
       setRange({ ...draft });
       setAttempt(
         /** Increments submission counter so failed requests can be retried cleanly. @param prev Current attempt count. @returns Next attempt count. */ (
@@ -168,6 +162,7 @@ export function ReportComparison({
       setServerComparison(null);
       setError('');
     } catch (failure) {
+      setEditing(true);
       setError(
         failure instanceof Error
           ? failure.message
@@ -175,14 +170,8 @@ export function ReportComparison({
       );
     }
   }
-  /** Close comparison without altering the primary report. @returns Nothing. */
-  function clear(): void {
-    setRange(null);
-    setServerComparison(null);
-    setError('');
-  }
-  const localCurrent = getReport(state, { from, to });
-  const localPrevious = range ? getReport(state, range) : null;
+  const localCurrent = currentTotals ?? getReport(state, { from, to });
+  const localPrevious = range && !hitEntryCap ? getReport(state, range) : null;
   const activeServer =
     hitEntryCap && serverComparison?.key === requestKey
       ? serverComparison
@@ -199,14 +188,62 @@ export function ReportComparison({
       ? (activeServer?.previous ?? null)
       : localPrevious
     : null;
+  const label = formatBudgetPeriod({ start: from, end: to });
+  const other = range
+    ? formatBudgetPeriod({ start: range.from, end: range.to })
+    : '';
+  const hasData = previous && (previous.income > 0 || previous.expense > 0);
+  const changes =
+    currentParts && previous && hasData
+      ? deltas(
+          currentParts,
+          hitEntryCap
+            ? (previous.parts ?? [])
+            : (localPrevious?.breakdown ?? []),
+        )
+      : [];
   return (
-    <details className="phase2-comparison card phase2-card">
+    <details
+      className="phase2-comparison card phase2-card"
+      onToggle={
+        /** Compare with the previous period on first expansion. @param event Native disclosure. @returns Nothing. */ (
+          event,
+        ) => {
+          if (event.currentTarget.open && !range && !error && draft.to < from)
+            applyComparison();
+        }
+      }
+    >
       <summary>
         <Icon name="swap" />
-        <span>So sánh khoảng thời gian</span>
+        <span>So sánh thu chi</span>
         <Icon name="down" />
       </summary>
-      <form className="comparison-form" onSubmit={compare}>
+
+      {!editing && range && (
+        <div className="compare-tools">
+          <span>So với {other}</span>
+          <button
+            type="button"
+            className="text-button"
+            onClick={
+              /** Edit only the reference period. @returns Nothing. */ () => {
+                setDraft(range);
+                setError('');
+                setEditing(true);
+              }
+            }
+          >
+            <Icon name="calendar" />
+            Đổi kỳ
+          </button>
+        </div>
+      )}
+      <form
+        hidden={!editing && !!range}
+        className="comparison-form"
+        onSubmit={compare}
+      >
         <div className="comparison-inputs">
           <Field label="Từ ngày" id="compare-from">
             <input
@@ -235,9 +272,19 @@ export function ReportComparison({
         </div>
         <div className="comparison-actions">
           <button className="primary">So sánh</button>
-          {(range || error) && (
-            <button className="text-button" type="button" onClick={clear}>
-              Bỏ so sánh
+          {range && (
+            <button
+              className="text-button"
+              type="button"
+              onClick={
+                /** Keep the applied period. @returns Nothing. */ () => {
+                  setDraft(range);
+                  setEditing(false);
+                  setError('');
+                }
+              }
+            >
+              Hủy
             </button>
           )}
         </div>
@@ -252,46 +299,126 @@ export function ReportComparison({
           Đang tổng hợp số liệu đối chiếu từ máy chủ…
         </p>
       )}
-      {previous && range && (
-        <div role="status" className="phase2-summary comparison-results">
-          <div>
-            <strong>Kỳ hiện tại</strong>{' '}
-            <small>
-              {formatDate(from)} – {formatDate(to)}
-            </small>
-            <span>
-              Thu <b>{formatMoney(current.income)}</b>
-            </span>
-            <span>
-              Chi <b>{formatMoney(current.expense)}</b>
-            </span>
-          </div>
-          <div>
-            <strong>Đối chiếu</strong>{' '}
-            <small>
-              {formatDate(range.from)} – {formatDate(range.to)}
-            </small>
-            <span>
-              Thu <b>{formatMoney(previous.income)}</b>
-            </span>
-            <span>
-              Chi <b>{formatMoney(previous.expense)}</b>
-            </span>
-          </div>
-          <div className="comparison-delta">
-            <strong>Chênh lệch chi</strong>
-            <b>
-              {current.expense > previous.expense ? '+' : ''}
-              {formatMoney(current.expense - previous.expense)}
-            </b>
-            <small>
-              {previous.expense > 0
-                ? `${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2, signDisplay: 'exceptZero' }).format(((current.expense - previous.expense) / previous.expense) * 100)}%`
-                : 'Kỳ đối chiếu chưa có khoản chi'}
-            </small>
-          </div>
+
+      {!editing && previous && range && (
+        <div role="status" className="phase2-summary compare-body">
+          {!hasData ? (
+            <p className="compare-empty">
+              Kỳ đối chiếu chưa có giao dịch thu chi.
+            </p>
+          ) : (
+            <>
+              <div className="compare-brief">
+                {(['income', 'expense'] as const).map(
+                  /** Summarize the change without repeating totals. @param key Flow direction. @returns One signed amount. */ (
+                    key,
+                  ) => {
+                    const diff = current[key] - previous[key];
+                    return (
+                      <div key={key}>
+                        <span>
+                          {key === 'income' ? 'Thu' : 'Chi'}
+                          {diff === 0 ? '' : diff > 0 ? ' tăng' : ' giảm'}
+                        </span>
+                        <strong>
+                          {diff === 0
+                            ? 'Không đổi'
+                            : formatMoney(Math.abs(diff))}
+                        </strong>
+                      </div>
+                    );
+                  },
+                )}
+              </div>
+              <details className="compare-more" key={range.from + range.to}>
+                <summary>
+                  <span>Xem chi tiết</span>
+                  <span>Thu gọn</span>
+                  <Icon name="down" />
+                </summary>
+                <div className="compare-row compare-head">
+                  <span>Khoản</span>
+                  <span>{other}</span>
+                  <span>{label}</span>
+                  <span>Thay đổi</span>
+                </div>
+                <CompareRow
+                  name="Tổng thu"
+                  now={current.income}
+                  prior={previous.income}
+                  income
+                />
+                <CompareRow
+                  name="Tổng chi"
+                  now={current.expense}
+                  prior={previous.expense}
+                />
+                {changes.length > 0 && (
+                  <>
+                    <h3>Chi theo nhóm</h3>
+                    {changes.map(
+                      /** Display a category across both periods. @param row Group entry. @returns Comparison row. */ ([
+                        key,
+                        item,
+                      ]) => (
+                        <CompareRow
+                          key={key}
+                          name={item.name}
+                          now={item.now}
+                          prior={item.prior}
+                        />
+                      ),
+                    )}
+                  </>
+                )}
+              </details>
+            </>
+          )}
         </div>
       )}
     </details>
+  );
+}
+/** Align both periods and indicate whether a change increased or reduced available money. @param props Category and amounts. @returns One row. */
+function CompareRow({
+  name,
+  now,
+  prior,
+  income = false,
+}: {
+  name: string;
+  now: number;
+  prior: number;
+  income?: boolean;
+}): JSX.Element {
+  const diff = now - prior;
+  const magnitude = prior
+    ? new Intl.NumberFormat('vi-VN', {
+        style: 'percent',
+        maximumFractionDigits: 1,
+      }).format(Math.abs(diff) / prior)
+    : '';
+  return (
+    <div className="compare-row">
+      <strong>{name}</strong>
+      <span>{formatMoney(prior)}</span>
+      <b>{formatMoney(now)}</b>
+      <span
+        className="compare-change"
+        data-tone={!diff ? 'flat' : diff > 0 === income ? 'up' : 'down'}
+      >
+        {diff === 0 ? (
+          'Không đổi'
+        ) : (
+          <>
+            {diff > 0 ? '+' : '−'}
+            {formatMoney(Math.abs(diff))}{' '}
+            <small>
+              {magnitude ? (diff > 0 ? '↑ ' : '↓ ') + magnitude : 'Mới'}
+            </small>
+          </>
+        )}
+      </span>
+    </div>
   );
 }

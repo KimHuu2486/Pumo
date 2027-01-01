@@ -49,6 +49,7 @@ export function IntervalBars({
   const href = `#/wallets/transactions?from=${active.from}&to=${active.to}`;
   return (
     <div className="interval-bars">
+      {intervals.length > 31 && <small>Cuộn ngang để xem thêm →</small>}
       <div className="interval-scroll">
         <div
           className="interval-plot"
@@ -56,7 +57,10 @@ export function IntervalBars({
             /** Return to the pinned period on exit. @returns Nothing. */ () =>
               setHovered(null)
           }
-          style={{ minWidth: Math.min(intervals.length, 366) * 16 }}
+          style={{
+            minWidth:
+              intervals.length <= 31 ? 0 : Math.min(intervals.length, 366) * 16,
+          }}
         >
           <span
             className="interval-axis"
@@ -128,7 +132,12 @@ export function IntervalBars({
               : 'Xem giao dịch'}
           </span>
           <strong>
-            {active.label} <Icon name="arrow" />
+            {active.from === active.to
+              ? active.label
+              : formatDate(active.from).slice(0, 5) +
+                ' – ' +
+                formatDate(active.to).slice(0, 5)}{' '}
+            <Icon name="arrow" />
           </strong>
         </a>
         <div>
