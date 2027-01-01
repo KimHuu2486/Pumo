@@ -11,10 +11,6 @@ svg text {
   left: auto;
 }
 
-.budget-usage strong {
-  font-weight: 400;
-}
-
 @media (max-width: 767px) {
   .allocation-preview table {
     font-size: 16px;

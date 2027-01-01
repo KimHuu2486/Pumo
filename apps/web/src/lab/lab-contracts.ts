@@ -1,5 +1,4 @@
-/** Purpose: Map Pumo commands and Pumi events to verified .NET 10 HTTP contracts and PostgreSQL advisory lock namespaces. */
-import type { AccountCommand } from '../app/domain/phase2-accounts';
+/** Purpose: Map Finance and recurring commands to verified .NET 10 HTTP contracts and PostgreSQL advisory lock namespaces. */
 import type { FinanceCommand } from '../app/domain/phase2-finance';
 import type { RecurringCommand } from '../app/domain/phase2-recurring';
 
@@ -319,69 +318,5 @@ export function resolveRecurringBlueprint(
     invariantNote:
       'Sinh kỳ đến hạn và đối soát khoản chi liên kết dưới khóa Owner · 0.',
     docsUrl: `${DOCS_BASE}/domain/recurring/`,
-  };
-}
-
-/** Map an AccountCommand to its verified HTTP contract and lock blueprint.
- * @param command Executed account command.
- * @returns Static architecture blueprint matched to source.
- */
-export function resolveAccountBlueprint(command: AccountCommand): LabBlueprint {
-  if (command.type === 'account.login') {
-    return {
-      context: 'Identity',
-      actionLabel: 'Khởi tạo phiên cục bộ',
-      method: 'POST',
-      route: '/api/v1/identity/login',
-      locks: ['Email'],
-      idempotencyRule: 'Session token + Lockout theo Email',
-      dbWrites: 'atomic',
-      invariantNote:
-        'Trên backend thật, luồng đăng nhập giữ khóa Email · 11 để tuần tự hóa kiểm tra bảo mật.',
-      docsUrl: `${DOCS_BASE}/domain/identity/`,
-    };
-  }
-  return {
-    context: 'Identity',
-    actionLabel: `Tài khoản (${command.type})`,
-    method: 'PUT',
-    route: '/api/v1/identity/profile',
-    locks: ['Email'],
-    idempotencyRule: 'Owner + Email lock',
-    dbWrites: 'atomic',
-    invariantNote: 'Thay đổi thông tin định danh chạy dưới khóa Email · 11.',
-    docsUrl: `${DOCS_BASE}/domain/identity/`,
-  };
-}
-
-/** Build the blueprint for a Pumi Zero-Trust draft step before confirmation.
- * @param kind Result kind produced by Pumi.
- * @param action Triggered sandbox helper action.
- * @returns Read-only Zero-Trust blueprint with 0 DB writes.
- */
-export function resolvePumiDraftBlueprint(
-  kind: string,
-  action: 'draft-text' | 'draft-receipt',
-): LabBlueprint {
-  return {
-    context: 'Pumi',
-    actionLabel:
-      kind === 'draft'
-        ? 'Đề xuất giao dịch nháp (chưa ghi sổ)'
-        : 'Truy vấn trợ lý Pumi',
-    method: 'POST',
-    route:
-      action === 'draft-receipt'
-        ? '/api/v1/pumi/drafts/receipt'
-        : '/api/v1/pumi/drafts/text',
-    locks: [],
-    idempotencyRule:
-      action === 'draft-receipt'
-        ? 'SHA-256 receipt key (0 ghi sổ)'
-        : 'Không ghi DB (0 DB writes)',
-    dbWrites: '0',
-    invariantNote:
-      'Nguyên tắc Zero-Trust: 15 tools allowlist, giới hạn 8.5s. Pumi chỉ tạo bản nháp, không tự ghi vào sổ cái.',
-    docsUrl: `${DOCS_BASE}/pumi/zero-trust/`,
   };
 }

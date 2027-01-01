@@ -93,43 +93,17 @@
   font-variant-numeric: tabular-nums;
   color: var(--ink);
 }
-
-.phase2-wallet:has(.source-balance) {
-  container-type: inline-size;
-}
-.source-balance {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
-  min-height: 68px;
-}
-.source-balance > div {
-  max-width: 100%;
-  overflow-wrap: anywhere;
-}
-.source-balance .wallet-card-balance {
-  font-size: clamp(23px, 6.2cqi, 32px);
-  line-height: 1.22;
-  letter-spacing: -0.035em;
-}
 .wallet-sparkline {
   display: block;
   width: clamp(100px, 39%, 210px);
   height: auto;
   aspect-ratio: 196 / 68;
 }
-.wallet-delta,
 .wallet-empty-note {
   margin: 5px 0 0;
   color: var(--muted);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
-}
-.wallet-delta span {
-  color: var(--ink-2);
-  font-weight: 550;
 }
 .wallet-inbox .ledger-amount {
   font-weight: 600;
@@ -141,7 +115,6 @@
   font-weight: 450;
 }
 @container (max-width:310px) {
-  .wallet-delta,
   .wallet-empty-note {
     font-size: 12px;
   }
@@ -659,12 +632,6 @@
   font-size: 20px;
   line-height: 1;
 }
-.wallet-row-panel .source-balance {
-  min-height: 0;
-}
-.wallet-row-panel .source-balance .caption {
-  margin: 0;
-}
 .wallet-row-panel .wallet-sparkline {
   max-height: 60px;
 }
@@ -729,13 +696,6 @@
 .wallet-group .wallet-card-footer .icon {
   width: 15px;
   height: 15px;
-}
-
-.wallet-group .wallet-delta[data-direction='up'] span {
-  color: var(--pos);
-}
-.wallet-group .wallet-delta[data-direction='down'] span {
-  color: var(--neg);
 }
 .wallet-collection .wallet-card-footer-actions button {
   font-size: 12px;
@@ -1896,15 +1856,6 @@
   .wallet-flow-numbers strong {
     font-size: 15px;
   }
-}
-.wallet-memo {
-  font-size: 12px;
-  overflow-wrap: anywhere;
-  color: var(--ink-2);
-}
-.wallet-memo summary {
-  cursor: pointer;
-  color: var(--brand-text);
 }
 .history-card .history-meta-bar {
   display: flex;

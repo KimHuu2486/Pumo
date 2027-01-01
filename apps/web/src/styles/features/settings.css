@@ -322,10 +322,6 @@
 .email-choice[aria-busy='true'] {
   opacity: 0.6;
 }
-.email-settings-link {
-  align-self: flex-start;
-  margin: 0 0 16px;
-}
 @container (min-width:500px) {
   .email-groups {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -446,4 +442,17 @@
   align-items: center;
   gap: 8px;
   margin-top: 12px;
+}
+
+.pairing-command {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.pairing-command code {
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
 }

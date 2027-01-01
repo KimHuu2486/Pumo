@@ -359,7 +359,7 @@ async function observe(
   }
   return after;
 }
-/** Preserve the existing tracing gateway and bind the inspector at its command boundary. @param inner Lab gateway. @returns Workspace adapter. */
+/** Bind the inspector at the sandbox command boundary. @param inner Lab gateway. @returns Workspace adapter. */
 export function withActivity(inner: IWorkspaceGateway): IWorkspaceGateway {
   return {
     ...inner,

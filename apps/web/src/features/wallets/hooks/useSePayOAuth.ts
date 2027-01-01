@@ -1,4 +1,5 @@
 /** Purpose: Encapsulate SePay OAuth 2.0 popup/redirect authorization, StrictMode deduplication and provider account loading. */
+import { shouldUseSameTabOAuth } from '../../../app/platform/runtime';
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   completeSePayOAuth,
@@ -19,7 +20,6 @@ import {
   parseSePayOAuthPayload,
   SEPAY_OAUTH_CHANNEL,
   SEPAY_OAUTH_STORAGE_KEY,
-  shouldUseSameTabSePayOAuth,
   type SePayOAuthCallbackPayload,
 } from '../../../app/platform/sepay-oauth';
 import { failureMessage, mapProviderAccount } from '../wallet-helpers';
@@ -372,7 +372,7 @@ export function useSePayOAuth({
     clearPendingSePayOAuthResult();
 
     const redirectUri = getSePayRedirectUri();
-    const useSameTab = shouldUseSameTabSePayOAuth();
+    const useSameTab = shouldUseSameTabOAuth();
     let popup: Window | null = null;
 
     if (!useSameTab) {

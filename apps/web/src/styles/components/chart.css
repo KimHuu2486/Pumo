@@ -26,13 +26,6 @@
   color: var(--ink);
 }
 
-.cashflow-unit {
-  margin: 2px 0 0;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 16px;
-}
-
 .cashflow-legend {
   display: flex;
   flex-wrap: wrap;

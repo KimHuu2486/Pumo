@@ -78,23 +78,6 @@ export function clearPendingSePayOAuthResult(): void {
   }
 }
 
-/** Returns true on mobile browsers or standalone PWAs where same-tab redirect is more reliable than popups.
- * @returns True when same-tab redirect should be used.
- */
-export function shouldUseSameTabSePayOAuth(): boolean {
-  if (typeof window === 'undefined') return false;
-  const isMobileUa = /iPhone|iPad|iPod|Android|Mobile/i.test(
-    navigator.userAgent,
-  );
-  const isCoarsePointer =
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(pointer: coarse)').matches;
-  const isStandalone =
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(display-mode: standalone)').matches;
-  return isMobileUa || isCoarsePointer || isStandalone;
-}
-
 /** Computes the absolute callback URL registered with SePay OAuth 2.0.
  * @returns Absolute callback URL pointing to `sepay-callback.html`.
  */
