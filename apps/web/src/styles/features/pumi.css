@@ -260,8 +260,10 @@
 @supports (width: mod(5px, 2px)) and (width: round(down, 5px, 2px)) {
   @media (prefers-reduced-motion: no-preference) {
     .pumi-art > .pumi-flight {
-      --pumi-column: mod(var(--pumi-frame), 8);
-      --pumi-row: round(down, var(--pumi-frame) / 8, 1);
+      /* WebKit can interpolate integer properties fractionally between keyframes. */
+      --pumi-cell: round(nearest, var(--pumi-frame), 1);
+      --pumi-column: mod(var(--pumi-cell), 8);
+      --pumi-row: round(down, var(--pumi-cell) / 8, 1);
       clip-path: none;
       background-image: url('../../assets/pumi-turn.webp');
       background-size: 800% 800%;
