@@ -380,6 +380,7 @@
   font-weight: 650;
 }
 .reports-page .report-summary {
+  container: report-hero / inline-size;
   border-radius: 18px;
   border: 1px solid var(--line);
   background: var(--surface);
@@ -622,9 +623,6 @@ a.trend-row:hover {
   }
 }
 
-.reports-page .report-summary {
-  container-type: inline-size;
-}
 .report-context > a {
   display: inline-flex;
   align-items: center;
@@ -636,7 +634,7 @@ a.trend-row:hover {
 .report-summary .balance-note {
   justify-content: flex-start;
 }
-@container (max-width:760px) {
+@container report-hero (max-width: 760px) {
   .report-summary .balance-main {
     text-align: center;
   }
