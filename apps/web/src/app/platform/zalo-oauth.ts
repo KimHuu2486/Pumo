@@ -1,4 +1,5 @@
 /** Purpose: Manage Zalo OAuth v4 (+ PKCE) callback capture, popup/same-tab handoff and pending state storage. */
+import { shouldUseSameTabOAuth } from './runtime';
 
 export const ZALO_OAUTH_STORAGE_KEY = 'pumo:zalo-oauth-result';
 export const ZALO_OAUTH_PENDING_KEY = 'pumo:zalo-oauth-pending';
@@ -175,23 +176,6 @@ export function consumeSameTabZaloCompletion(
   };
 }
 
-/** Returns true on mobile browsers or standalone PWAs where same-tab redirect is more reliable than popups.
- * @returns True when same-tab redirect should be used.
- */
-export function shouldUseSameTabZaloOAuth(): boolean {
-  if (typeof window === 'undefined') return false;
-  const isMobileUa = /iPhone|iPad|iPod|Android|Mobile/i.test(
-    navigator.userAgent,
-  );
-  const isCoarsePointer =
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(pointer: coarse)').matches;
-  const isStandalone =
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(display-mode: standalone)').matches;
-  return isMobileUa || isCoarsePointer || isStandalone;
-}
-
 /** Computes the absolute callback URL registered with Zalo Login OAuth v4.
  * @returns Absolute callback URL pointing to `zalo-callback.html`.
  */
@@ -270,7 +254,7 @@ export function launchZaloOAuthHandshake(params: {
   codeVerifier: string;
   redirectUri: string;
 }): Promise<ZaloOAuthCompletion | null> {
-  const useSameTab = shouldUseSameTabZaloOAuth();
+  const useSameTab = shouldUseSameTabOAuth();
   const startedAt = Date.now();
   try {
     // Drop any leftover result from an earlier attempt so it cannot settle this flow.

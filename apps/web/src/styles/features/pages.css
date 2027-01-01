@@ -2,7 +2,6 @@
 
 /* Spec 5.2: blocks are separated by 16px. */
 .page-frame .account-page > .phase2-card,
-.page-frame .phase2-page > .history-disclosure,
 .page-frame .phase2-page > .error-banner,
 .page-frame .phase2-page > .warning,
 .page-frame .phase2-workspace > .error-banner,
@@ -143,12 +142,6 @@
   color: var(--pos);
 }
 
-.dialog-facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
-}
-
 div.empty-notice {
   display: grid;
   justify-items: center;
@@ -267,22 +260,13 @@ div.empty-notice p {
 .page-frame .overview-tx-list .recent-tx-row strong,
 .page-frame .overview-tx-list .recent-tx-row small,
 .page-frame .history-row-main strong,
-.page-frame .history-row-main small,
-.page-frame .overview-pumi-ask > span:first-child {
+.page-frame .history-row-main small {
   overflow: visible;
   white-space: normal;
   overflow-wrap: anywhere;
 }
 
-.page-frame .overview-pumi-ask {
-  padding-block: 4px;
-}
-
 /* An allocation history amount never breaks away from its currency mark. */
-.page-frame .history-summary-amount {
-  flex: none;
-  white-space: nowrap;
-}
 
 /* The compact sidebar leaves a short account email room to show whole. */
 .application.app-shell .sidebar-foot .account-button {

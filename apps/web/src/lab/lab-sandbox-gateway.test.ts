@@ -1,22 +1,20 @@
-/** Purpose: Verify tracing gateway idempotency replay, scenario allowlist and scoped auto-login sandbox behavior. */
+/** Purpose: Verify sandbox gateway idempotency replay, scenario allowlist and scoped auto-login sandbox behavior. */
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getLedgerSummary } from '../app/domain/phase2-selectors';
 import { parseLabScenarioParam } from './lab-contracts';
-import { clearLabEvents } from './lab-store';
 import {
   attachOperationId,
-  createTracingSandboxGateway,
-} from './tracing-workspace-gateway';
+  createLabSandboxGateway,
+} from './lab-sandbox-gateway';
 
 describe(
-  'Pumo Lab contracts & tracing gateway',
+  'Pumo Lab contracts & sandbox gateway',
   /** Register unit tests for Lab contracts and gateway isolation. @returns Nothing. */ () => {
     beforeEach(
-      /** Clear scoped storage and trace events before each test. @returns Nothing. */ () => {
+      /** Clear scoped storage before each test. @returns Nothing. */ () => {
         localStorage.clear();
         sessionStorage.clear();
-        clearLabEvents();
       },
     );
 
@@ -61,8 +59,7 @@ describe(
           .spyOn(Date, 'now')
           .mockReturnValue(Date.parse('2026-12-29T08:00:00Z'));
         try {
-          const { ledger } =
-            await createTracingSandboxGateway('lab-clock:').load();
+          const { ledger } = await createLabSandboxGateway('lab-clock:').load();
           expect(ledger?.period.start).toBe('2026-11-01');
           expect(ledger?.period.end).toBe('2026-11-30');
         } finally {
@@ -75,7 +72,7 @@ describe(
     it(
       'replays an identical operationId without changing balance or revision',
       /** Verify real deduplication on identical operationId replay. @returns Promise completing assertions. */ async () => {
-        const gateway = createTracingSandboxGateway('lab-test:');
+        const gateway = createLabSandboxGateway('lab-test:');
         const initial = await gateway.load();
         expect(initial.ledger).not.toBeNull();
 

@@ -1,37 +1,11 @@
 /* Purpose: Legacy recurring, reports and notifications polish rules. */
 /* Recurring, Reports & Notifications Polish */
-.recurring-title-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.recurring-title-row h2 {
-  margin-bottom: 0;
-}
 
 .notification-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-}
-
-.notification-body {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-}
-
-.notification-body h2 {
-  margin-bottom: 0;
-}
-
-.notification-meta {
-  display: flex;
-  align-items: center;
-  gap: 10px;
 }
 
 .notification-actions {

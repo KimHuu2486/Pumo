@@ -1,4 +1,5 @@
 /** Purpose: Manage Telegram Pumi Bot pairing codes, deep links and link status inside Settings in API and sandbox modes. */
+import { PairingCommand } from './PairingCommand';
 import { useContext, useEffect, useState, type JSX } from 'react';
 import {
   createPumiTelegramBotLinkCode,
@@ -53,7 +54,6 @@ export function TelegramPumiCard({
     null,
   );
   const [busy, setBusy] = useState(false);
-  const [copied, setCopied] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(
@@ -85,7 +85,6 @@ export function TelegramPumiCard({
   async function handleGenerateCode(): Promise<void> {
     setBusy(true);
     setError('');
-    setCopied(false);
     try {
       if (apiMode) {
         const next = await createPumiTelegramBotLinkCode(token);
@@ -175,19 +174,6 @@ export function TelegramPumiCard({
       setError('Không thể cập nhật cài đặt cảnh báo. Vui lòng thử lại.');
     } finally {
       setBusy(false);
-    }
-  }
-
-  /** Copies the pairing command to the clipboard when available.
-   * @returns Completion.
-   */
-  async function handleCopy(): Promise<void> {
-    if (!pairing) return;
-    try {
-      await navigator.clipboard.writeText(pairing.command);
-      setCopied(true);
-    } catch {
-      setCopied(false);
     }
   }
 
@@ -312,38 +298,7 @@ export function TelegramPumiCard({
                 </div>
               )}
               <span className="caption">Hoặc gửi lệnh sau vào bot:</span>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '0.5rem',
-                  flexWrap: 'wrap',
-                }}
-              >
-                <code
-                  style={{
-                    fontSize: '0.95rem',
-                    fontWeight: 700,
-                    letterSpacing: '0.02em',
-                  }}
-                >
-                  {pairing.command}
-                </code>
-                <button
-                  type="button"
-                  className="subtle-button"
-                  onClick={
-                    /** Copy pairing command. @returns Nothing. */ () =>
-                      void handleCopy()
-                  }
-                >
-                  {copied ? 'Đã sao chép' : 'Sao chép'}
-                </button>
-              </div>
-              <span className="caption">
-                Mã có hiệu lực trong 10 phút và chỉ dùng một lần.
-              </span>
+              <PairingCommand key={pairing.command} command={pairing.command} />
             </div>
           ) : null}
           <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
