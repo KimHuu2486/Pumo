@@ -21,6 +21,7 @@ import {
 } from '../../platform/session-storage';
 import {
   confirmOtpChallenge,
+  linkIdentity,
   linkZaloAccount,
   loginWithEmail,
   loginWithGoogle,
@@ -333,6 +334,36 @@ export async function dispatchAccountCommand(
             identities: nextState.identities,
             account: updated,
             message: 'Đã cập nhật họ tên.',
+          },
+        };
+      }
+      case 'account.linkEmail':
+      case 'account.linkGoogle': {
+        const updated = await linkIdentity(
+          current.token,
+          command.type === 'account.linkEmail'
+            ? {
+                email: command.email,
+                code: command.code,
+                newPassword: command.newPassword,
+              }
+            : { credential: command.credential },
+        );
+        const nextState = buildPhase2Envelope(
+          updated,
+          current.ledger,
+          { accounts: [], actions: [], activity: [], alerts: [] },
+          current.token,
+        );
+        return {
+          snapshot: { ...current, account: updated, state: nextState },
+          result: {
+            identities: nextState.identities,
+            account: updated,
+            message:
+              command.type === 'account.linkEmail'
+                ? 'Đã xác minh email.'
+                : 'Đã liên kết Google.',
           },
         };
       }

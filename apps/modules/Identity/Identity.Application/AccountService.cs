@@ -168,6 +168,29 @@ public sealed class AccountService(
         }, ct: ct);
     }
 
+    /// <summary>Link an authoritative Google identity to its matching verified Pumo email.</summary>
+    public Task<AccountSummary> LinkGoogleAsync(Guid id, string subject, string email, CancellationToken ct)
+    {
+        email = email.Trim().ToLowerInvariant();
+        return unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireKeyLockAsync(subject, AdvisoryLockNamespaces.IdentityLookup, token);
+            await unitOfWork.AcquireKeyLockAsync(email, AdvisoryLockNamespaces.Email, token);
+            await unitOfWork.AcquireOwnerLockAsync(id, AdvisoryLockNamespaces.Owner, token);
+            var account = await store.FindAccountByIdAsync(id, token);
+            if (account is not { Role: AccountRole.User, Locked: false } || account.Email != email ||
+                ZaloSyntheticEmail.IsSynthetic(email) || TelegramSyntheticEmail.IsSynthetic(email))
+                throw new IdentityRuleException("Hãy chọn tài khoản Google có cùng email với Pumo.");
+            var owner = await store.FindByGoogleSubjectAsync(subject, token);
+            if ((owner is not null && owner.Id != id) ||
+                (account.GoogleSubject is not null && account.GoogleSubject != subject))
+                throw new IdentityRuleException("Không thể thay thế liên kết Google hiện có.");
+            account.GoogleSubject = subject;
+            await store.SaveChangesAsync(token);
+            return VerificationService.ToSummary(account, await store.FindAvatarStampAsync(id, token));
+        }, ct: ct);
+    }
+
     /// <summary>Links a verified Zalo subject to an authenticated User account after checking uniqueness.</summary>
     public Task<AccountSummary> LinkZaloAsync(Guid accountId, string zaloSubject, CancellationToken ct = default)
     {

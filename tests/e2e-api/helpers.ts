@@ -93,7 +93,7 @@ export async function signInViaUi(
   await page.goto(portal === 'mod' ? '#/mod-portal' : '#/login');
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Mật khẩu').fill(password);
-  await page.getByRole('button', { name: 'Đăng nhập' }).click();
+  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
 }
 
 /** Sends an authenticated request through the same Vite proxy as the UI.

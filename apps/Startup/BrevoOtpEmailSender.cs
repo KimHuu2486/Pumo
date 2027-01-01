@@ -15,9 +15,9 @@ internal sealed class BrevoOtpEmailSender(
     /// <inheritdoc />
     public Task SendOtpAsync(VerificationCode issued, bool isPasswordReset, CancellationToken ct = default)
     {
-        var purpose = isPasswordReset ? "đặt lại mật khẩu" : "đăng ký tài khoản";
+        var purpose = issued.IsEmailLink ? "liên kết email với tài khoản" : isPasswordReset ? "đặt lại mật khẩu" : "đăng ký tài khoản";
         var title = isPasswordReset ? "Đặt lại mật khẩu" : "Xác minh email";
-        var instruction = isPasswordReset
+        var instruction = issued.IsEmailLink ? "Nhập mã trong Hồ sơ và bảo mật để liên kết email với tài khoản Pumo đang đăng nhập." : isPasswordReset
             ? "Nhập mã này trên Pumo để đặt lại mật khẩu."
             : "Nhập mã này trên Pumo để hoàn tất đăng ký.";
         var code = System.Net.WebUtility.HtmlEncode(issued.Code);

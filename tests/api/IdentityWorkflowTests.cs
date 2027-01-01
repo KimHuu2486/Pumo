@@ -10,6 +10,63 @@ namespace Pumo.Api.Tests;
 /// <summary>PostgreSQL integration tests for the Identity bounded context.</summary>
 public sealed class IdentityWorkflowTests : PostgresWorkflowTests
 {
+    /// <summary>Only the initiating session can bind the OTP, preserving account ownership and login methods.</summary>
+    [PostgresFact]
+    public async Task EmailLinkIsSessionBoundAndPreservesIdentity()
+    {
+        await using var scope = services.CreateAsyncScope();
+        var sessions = scope.ServiceProvider.GetRequiredService<SessionService>();
+        var verification = scope.ServiceProvider.GetRequiredService<VerificationService>();
+        var accounts = scope.ServiceProvider.GetRequiredService<AccountService>();
+        var first = (await sessions.LoginZaloAsync("email-link", "Member", "browser", default))!;
+        var other = (await sessions.LoginZaloAsync("email-link", "Member", "phone", default))!;
+        const string email = "test-link@gmail.com";
+        VerificationCode? sent = null;
+        await verification.RequestEmailLinkAsync(first.AccountId, first.Id, email,
+            (otp, _) => { sent = otp; return Task.CompletedTask; }, default);
+        Assert.True(sent!.IsEmailLink);
+        await Assert.ThrowsAsync<IdentityRuleException>(() =>
+            verification.ConfirmEmailLinkAsync(other.AccountId, other.Id, email, sent.Code, null, default));
+        await Assert.ThrowsAsync<IdentityRuleException>(() =>
+            verification.ConfirmCodeAsync(email, sent.Code, null, false));
+        var linked = await verification.ConfirmEmailLinkAsync(first.AccountId, first.Id, email, sent.Code, "SecureTest!42", default);
+        Assert.Equal(first.AccountId, linked.Id);
+        Assert.Equal(email, linked.Email);
+        Assert.True(linked.HasPassword);
+        await Assert.ThrowsAsync<IdentityRuleException>(() =>
+            verification.ConfirmEmailLinkAsync(first.AccountId, first.Id, email, sent.Code, null, default));
+        await Assert.ThrowsAsync<IdentityRuleException>(() =>
+            accounts.LinkGoogleAsync(linked.Id, "google-link", "other@gmail.com", default));
+        await accounts.LinkGoogleAsync(linked.Id, "google-link", email, default);
+        Assert.Equal(linked.Id, (await sessions.LoginGoogleAsync("google-link", email, "Member", true, "google", default))!.AccountId);
+        Assert.Equal(linked.Id, (await sessions.LoginAsync(email, "SecureTest!42", false))!.AccountId);
+        Assert.Equal(linked.Id, (await sessions.LoginZaloAsync("email-link", "Member", "again", default))!.AccountId);
+    }
+
+    /// <summary>Telegram accounts cannot take an existing address or reuse exhausted codes.</summary>
+    [PostgresFact]
+    public async Task TelegramEmailLinkRejectsTakenAddressesAndExhaustedCodes()
+    {
+        await using var scope = services.CreateAsyncScope();
+        var sessions = scope.ServiceProvider.GetRequiredService<SessionService>();
+        var verification = scope.ServiceProvider.GetRequiredService<VerificationService>();
+        var user = (await sessions.LoginTelegramAsync("716234", "Member", "phone", default))!;
+        const string taken = "existing-link@gmail.com";
+        await sessions.LoginGoogleAsync("already-linked", taken, "Existing", true, "browser", default);
+        VerificationCode? sent = null;
+        Task Deliver(VerificationCode otp, CancellationToken _) { sent = otp; return Task.CompletedTask; }
+        await verification.RequestEmailLinkAsync(user.AccountId, user.Id, taken, Deliver, default);
+        Assert.Null(sent);
+        const string email = "new-link@example.com";
+        await verification.RequestEmailLinkAsync(user.AccountId, user.Id, email, Deliver, default);
+        var wrong = sent!.Code == "123456" ? "123457" : "123456";
+        for (var i = 0; i < 3; i++)
+            await Assert.ThrowsAsync<IdentityRuleException>(() =>
+                verification.ConfirmEmailLinkAsync(user.AccountId, user.Id, email, wrong, null, default));
+        await Assert.ThrowsAsync<IdentityRuleException>(() =>
+            verification.ConfirmEmailLinkAsync(user.AccountId, user.Id, email, sent.Code, null, default));
+    }
+
     /// <summary>Verifies Google login binds verified subjects and rejects conflicting identities.</summary>
     [PostgresFact]
     public async Task GoogleLoginBindsVerifiedSubjectAndRejectsConflictingIdentities()

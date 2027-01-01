@@ -43,6 +43,13 @@ export type AccountCommand =
       outcome?: 'confirm' | 'cancel' | 'fail';
     }
   | {
+      type: 'account.linkEmail';
+      email: string;
+      code: string;
+      newPassword?: string;
+    }
+  | { type: 'account.linkGoogle'; credential: string }
+  | {
       type: 'account.linkZalo';
       code?: string;
       state?: string;
@@ -692,6 +699,11 @@ export async function applyAccount(
   }
   if (!actor)
     return fail('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+  if (
+    command.type === 'account.linkEmail' ||
+    command.type === 'account.linkGoogle'
+  )
+    return fail('Liên kết này cần kết nối máy chủ.');
   if (command.type === 'account.linkZalo') {
     if (actor.role !== 'user' || actor.status === 'locked') {
       return fail('Chỉ áp dụng với tài khoản người dùng đang hoạt động.');

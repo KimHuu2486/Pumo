@@ -594,6 +594,30 @@
     },
     {
       "method": "POST",
+      "path": "/api/v1/identity/email/link/request",
+      "title": "Gửi mã liên kết email",
+      "description": "Gửi OTP cho tài khoản mạng xã hội chưa gắn email trong phiên đăng nhập gần đây.",
+      "input": "RequestResetRequest",
+      "status": 204
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/identity/email/link/confirm",
+      "title": "Xác minh email",
+      "description": "Xác minh OTP trong cùng phiên và tùy chọn đặt mật khẩu đầu tiên.",
+      "input": "ConfirmOtpRequest",
+      "output": "AccountSummary"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/identity/google/link",
+      "title": "Liên kết Google",
+      "description": "Liên kết Google có email đã xác minh trùng với email tài khoản đang đăng nhập.",
+      "input": "GoogleLoginRequest",
+      "output": "AccountSummary"
+    },
+    {
+      "method": "POST",
       "path": "/api/v1/identity/password/reset/request",
       "title": "Yêu cầu đặt lại mật khẩu",
       "description": "Yêu cầu mã xác minh qua địa chỉ email đã nhập.",

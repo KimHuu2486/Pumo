@@ -1711,6 +1711,10 @@
   flex-wrap: wrap;
   margin-bottom: 8px;
 }
+.wallet-empty-budget {
+  margin: 0;
+}
+.wallet-empty-budget a,
 .wallet-activity-heading a,
 .wallet-no-activity a {
   display: inline-flex;
@@ -1719,6 +1723,7 @@
   color: var(--brand-text);
   font-size: 13px;
 }
+.wallet-empty-budget a .icon,
 .wallet-activity-heading a .icon {
   width: 15px;
   height: 15px;

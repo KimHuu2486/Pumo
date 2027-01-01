@@ -152,6 +152,106 @@ public sealed class VerificationService(
         return created.Value.Issued;
     }
 
+    private const string EmailLink = "email-link";
+
+    private async Task<Account> LinkCandidateAsync(Guid id, Guid sessionId, CancellationToken ct)
+    {
+        var account = await store.FindAccountByIdAsync(id, ct);
+        if (account is not { Role: AccountRole.User, Locked: false } ||
+            !(ZaloSyntheticEmail.IsSynthetic(account.Email) || TelegramSyntheticEmail.IsSynthetic(account.Email)))
+            throw new IdentityRuleException("Chỉ có thể thêm email cho tài khoản chưa có email.");
+        var now = clock.GetUtcNow();
+        var active = await store.ListActiveSessionsAsync(id, now, ct);
+        if (!active.Any(s => s.Id == sessionId && s.CreatedAt >= now.AddMinutes(-15)))
+            throw new IdentityRuleException("Để thêm email, hãy đăng nhập lại rồi thử trong 15 phút.");
+        return account;
+    }
+
+    /// <summary>Send a separate, session-bound challenge for a social account's first email.</summary>
+    public async Task RequestEmailLinkAsync(Guid id, Guid sessionId, string email,
+        Func<VerificationCode, CancellationToken, Task> deliver, CancellationToken ct)
+    {
+        email = NormalizeEmail(email);
+        if (ZaloSyntheticEmail.IsSynthetic(email) || TelegramSyntheticEmail.IsSynthetic(email))
+            throw new IdentityRuleException("Email không hợp lệ.");
+        var challengeId = Guid.NewGuid();
+        var code = RandomNumberGenerator.GetInt32(1_000_000).ToString("D6", CultureInfo.InvariantCulture);
+        var send = await unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireKeyLockAsync(email, AdvisoryLockNamespaces.Email, token);
+            await unitOfWork.AcquireOwnerLockAsync(id, AdvisoryLockNamespaces.Owner, token);
+            await LinkCandidateAsync(id, sessionId, token);
+            var now = clock.GetUtcNow();
+            if (await store.CountChallengesSinceAsync(email, EmailLink, now - RequestWindow, token) >= MaxResetRequests ||
+                await store.FindAccountByEmailAsync(email, token) is not null)
+                return false;
+            await store.AddChallengeAsync(new Otp
+            {
+                Id = challengeId, Email = email, Purpose = EmailLink, CodeHash = hasher.Hash(code),
+                DeviceHash = RegistrationHash(EmailLink, email, $"{id:N}:{sessionId:N}"),
+                CreatedAt = now, ExpiresAt = now.AddMinutes(5), DeliveryPending = true
+            }, token);
+            await store.SaveChangesAsync(token);
+            return true;
+        }, ct: ct);
+        if (!send) return;
+        try
+        {
+            await deliver(new VerificationCode(email, code) { IsEmailLink = true }, ct);
+        }
+        catch
+        {
+            await unitOfWork.ExecuteInTransactionAsync(async token =>
+            {
+                await unitOfWork.AcquireKeyLockAsync(email, AdvisoryLockNamespaces.Email, token);
+                await store.RemoveChallengeAsync(challengeId, token);
+                await store.SaveChangesAsync(token);
+            }, ct: CancellationToken.None);
+            throw;
+        }
+        await unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireKeyLockAsync(email, AdvisoryLockNamespaces.Email, token);
+            await store.CompleteChallengeDeliveryAsync(challengeId, token);
+            await store.SaveChangesAsync(token);
+        }, ct: CancellationToken.None);
+    }
+
+    /// <summary>Bind a verified address without replacing a login or merging account data.</summary>
+    public async Task<AccountSummary> ConfirmEmailLinkAsync(Guid id, Guid sessionId, string email,
+        string code, string? password, CancellationToken ct)
+    {
+        email = NormalizeEmail(email);
+        if (password is not null) InputRules.Password.ValidateAndThrow(password);
+        var result = await unitOfWork.ExecuteInTransactionAsync<AccountSummary?>(async token =>
+        {
+            await unitOfWork.AcquireKeyLockAsync(email, AdvisoryLockNamespaces.Email, token);
+            await unitOfWork.AcquireOwnerLockAsync(id, AdvisoryLockNamespaces.Owner, token);
+            var account = await LinkCandidateAsync(id, sessionId, token);
+            var binding = RegistrationHash(EmailLink, email, $"{id:N}:{sessionId:N}");
+            var otp = await store.FindLatestActiveChallengeAsync(email, EmailLink, binding, token);
+            if (otp is null || !otp.IsUsableAt(clock.GetUtcNow())) return null;
+            if (code is not { Length: 6 } || !code.All(char.IsAsciiDigit) || !hasher.Verify(otp.CodeHash, code))
+            {
+                otp.RecordFailedAttempt();
+                await store.SaveChangesAsync(token);
+                return null;
+            }
+            otp.Consume();
+            if (await store.FindAccountByEmailAsync(email, token) is not null ||
+                !string.IsNullOrEmpty(account.PasswordHash))
+            {
+                await store.SaveChangesAsync(token);
+                return null;
+            }
+            account.Email = email;
+            if (password is not null) account.PasswordHash = hasher.Hash(password);
+            await store.SaveChangesAsync(token);
+            return ToSummary(account, await store.FindAvatarStampAsync(id, token));
+        }, ct: ct);
+        return result ?? throw new IdentityRuleException("Mã không hợp lệ, đã hết hạn hoặc email đã được sử dụng.");
+    }
+
     /// <summary>Validates an OTP code and completes registration or password reset atomically.</summary>
     public async Task<AccountSummary> ConfirmCodeAsync(
         string email,

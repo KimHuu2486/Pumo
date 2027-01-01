@@ -543,6 +543,40 @@ public static class IdentityEndpoints
           .Produces<AccountSummary>()
           .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        otpRequests.MapPost("/email/link/request", async (RequestResetRequest request, VerificationService verification,
+            IOtpEmailSender sender, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            await verification.RequestEmailLinkAsync(RequestOwner.GetId(user), RequestOwner.GetSessionId(user),
+                request.Email, (issued, token) => sender.SendOtpAsync(issued, false, token), ct);
+            return Results.NoContent();
+        }).RequireAuthorization(policy => policy.RequireRole(AccountRoleNames.User)).RequireRateLimiting("auth");
+
+        routes.MapPost("/email/link/confirm", (ConfirmOtpRequest request, VerificationService verification,
+            ClaimsPrincipal user, CancellationToken ct) =>
+            verification.ConfirmEmailLinkAsync(RequestOwner.GetId(user), RequestOwner.GetSessionId(user),
+                request.Email, request.Code, request.NewPassword, ct))
+            .RequireAuthorization(policy => policy.RequireRole(AccountRoleNames.User)).RequireRateLimiting("auth");
+
+        routes.MapPost("/google/link", async (GoogleLoginRequest request, IGoogleTokenVerifier verifier,
+            AccountService accounts, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            if (string.IsNullOrWhiteSpace(googleClientId))
+                return Results.Problem("Google chưa được cấu hình.", statusCode: StatusCodes.Status503ServiceUnavailable);
+            if (string.IsNullOrWhiteSpace(request.Credential) || request.Credential.Length > 16384)
+                throw new IdentityRuleException("Thông tin xác thực Google không hợp lệ.");
+            GoogleIdentityPayload? identity;
+            try { identity = await verifier.VerifyAsync(request.Credential, googleClientId, ct); }
+            catch (ExternalAuthUnavailableException)
+            {
+                return Results.Problem("Không thể xác thực Google lúc này.", statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+            if (identity is null || !identity.EmailVerified || string.IsNullOrWhiteSpace(identity.Subject) ||
+                string.IsNullOrWhiteSpace(identity.Email) || !(identity.Email.EndsWith("@gmail.com", StringComparison.OrdinalIgnoreCase) ||
+                identity.Email.EndsWith("@googlemail.com", StringComparison.OrdinalIgnoreCase) || !string.IsNullOrWhiteSpace(identity.HostedDomain)))
+                throw new IdentityRuleException("Hãy dùng tài khoản Gmail hoặc Google Workspace đã xác minh.");
+            return Results.Ok(await accounts.LinkGoogleAsync(RequestOwner.GetId(user), identity.Subject, identity.Email, ct));
+        }).RequireAuthorization(policy => policy.RequireRole(AccountRoleNames.User)).RequireRateLimiting("auth");
+
         otpRequests.MapPost("/registration/request", async (RegisterAccountRequest request, VerificationService verification, IOtpEmailSender otpSender, HttpContext context, CancellationToken ct) =>
         {
             await verification.RequestCodeAsync(request.Email, request.Name, request.Password, false, ct,

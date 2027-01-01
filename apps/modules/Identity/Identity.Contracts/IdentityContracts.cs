@@ -26,7 +26,11 @@ public sealed record ActiveSessionSummary(
     bool IsCurrent);
 
 /// <summary>Generated verification code returned for OTP delivery.</summary>
-public sealed record VerificationCode(string Email, string Code);
+public sealed record VerificationCode(string Email, string Code)
+{
+    /// <summary>Use the email-link message instead of registration instructions.</summary>
+    public bool IsEmailLink { get; init; }
+}
 
 /// <summary>Immutable audit record of a moderator lock/unlock decision.</summary>
 public sealed record ModerationEntry(

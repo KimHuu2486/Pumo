@@ -13,6 +13,71 @@
   margin: 0 0 var(--gap-section);
 }
 
+.account-page .profile-heading {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+}
+.account-page .profile-heading h2 {
+  margin: 0 0 4px;
+}
+.account-page .profile-heading .secondary {
+  width: 40px;
+  padding: 0;
+}
+.account-page .profile-heading > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.account-page .profile-heading .muted,
+.account-page .account-connections .muted,
+.account-page .account-recovery p {
+  font-size: 13px;
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+.account-page .account-recovery,
+.account-page .account-method {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.account-page .account-recovery {
+  background: color-mix(in srgb, var(--brand-text) 7%, var(--surface));
+}
+.account-recovery > div {
+  flex: 1 1 280px;
+}
+.account-page .account-method {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.account-method:last-child {
+  border: 0;
+  padding-bottom: 0;
+}
+.account-method .secondary {
+  color: var(--brand-text);
+  border: none;
+  background: transparent;
+  padding: 4px 0;
+  min-height: 40px;
+}
+.account-page .security-actions {
+  justify-content: flex-start;
+}
+.account-logout {
+  width: 100%;
+  color: var(--neg);
+}
+@media (max-width: 600px) {
+  .account-page .account-recovery button {
+    width: 100%;
+  }
+}
+
 .session-device-meta {
   display: flex;
   flex-wrap: wrap;
