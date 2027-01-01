@@ -65,7 +65,7 @@ function buildImpactRows(
     goalSavings
       ? {
           key: 'goal-saved',
-          label: 'Tiền đang dành của mục tiêu',
+          label: 'Số dư quỹ',
           ...goalSavings,
         }
       : {
@@ -477,7 +477,15 @@ export function PlanningActionModal({
   }
 
   const expensePurposeOptions = (
-    <TargetOptions rawIds purposes={ledger.purposes.filter(isExpensePurpose)} />
+    <TargetOptions
+      rawIds
+      purposes={ledger.purposes.filter(isExpensePurpose)}
+      amountLabel={
+        /** Show available budget before adjusting. @param id Wallet ID. @returns Remaining balance. */ (
+          id,
+        ) => 'Còn ' + formatMoney(getLedgerBudget(ledger, id).remaining)
+      }
+    />
   );
 
   const savingGoal =

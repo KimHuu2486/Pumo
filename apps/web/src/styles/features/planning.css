@@ -443,6 +443,9 @@
     line-height: 20px;
     align-self: end;
   }
+  .plan-row:not(:has(.plan-row-remaining)) .plan-row-name h3 {
+    align-self: center;
+  }
   .plan-row .plan-row-name .chip {
     margin: 0;
     padding: 0;
@@ -553,151 +556,360 @@
   }
 }
 
-/* Savings goals share the progress calculation and ring used by Planning. */
-.savings-grid {
+.plan-grid.plan-grid--readonly {
+  grid-template-columns: minmax(0, 1fr);
+}
+.budget-filters {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
-  gap: 16px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.budget-filters input {
+  border: 1px solid var(--border-input);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  padding: 0 12px;
+}
+.goal-mobile-target {
+  display: none;
+}
+
+.budget-filters :is(input, select) {
+  min-width: 0;
+  width: 100%;
+  font-size: 14px;
+}
+.savings-totals,
+.allocation-total {
+  display: flex;
+  align-items: center;
+  gap: 16px 32px;
+  flex-wrap: wrap;
+  margin: 0 0 16px;
+  padding: 16px 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  font-variant-numeric: tabular-nums;
+}
+.savings-totals {
+  margin-bottom: 0;
+}
+.savings-totals > div {
+  flex: 1 1 auto;
+  overflow-wrap: anywhere;
+}
+.savings-totals dt,
+.allocation-total span {
+  font-size: 14px;
+  color: var(--ink-2);
+}
+.savings-totals dd,
+.allocation-total strong {
+  margin: 3px 0 0;
+  font-weight: 650;
+  font-size: 20px;
+  line-height: 1.25;
+}
+.savings-totals > div:first-child dd {
+  color: var(--brand-text);
+}
+.savings-group > h2 {
+  font-size: 16px;
+  margin: 12px 0 8px;
+}
+.savings-group > h2 span {
+  color: var(--ink-2);
+  font-weight: 450;
+}
+.allocation-total {
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.allocation-history .record-title small {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.allocation-kind {
+  color: var(--brand-text);
+  font-weight: 550;
+}
+.allocation-kind[data-kind='transfer'] {
+  color: var(--ink);
+}
+.allocation-kind[data-kind='reclaim'],
+.allocation-history .record-amount[data-debit='true'] {
+  color: var(--neg);
+}
+.allocation-history time {
+  white-space: nowrap;
+}
+@media (max-width: 640px) {
+  .savings-totals {
+    padding: 14px;
+    gap: 10px 14px;
+  }
+  .savings-totals > div:first-child {
+    flex-basis: 100%;
+  }
+  .savings-totals dd {
+    font-size: 16px;
+  }
+  .savings-totals > div:first-child dd {
+    font-size: 22px;
+  }
+  .budget-filters {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 46%);
+  }
+  .budget-filters :is(input, select) {
+    font-size: 13px;
+    padding-left: 9px;
+    text-overflow: ellipsis;
+  }
+  .phase2-workspace--history .history-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .phase2-workspace--history .history-filters label:nth-child(2) {
+    grid-column: 1/-1;
+    grid-row: 2;
+  }
+  .allocation-history .record-title small {
+    display: grid;
+    gap: 1px;
+  }
+  .allocation-history .record-title small > :not(.allocation-kind, time) {
+    display: none;
+  }
+}
+/* Goal list keeps actions out of the way until a row is opened. */
+.savings-grid {
+  container-type: inline-size;
 }
 .savings-grid .goal-card {
-  container-type: inline-size;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  padding: clamp(18px, 2vw, 28px);
-  gap: 20px;
-  border-radius: 18px;
+  position: relative;
+  padding: 0;
+  border-radius: 0;
+  box-shadow: none;
+  font-variant-numeric: tabular-nums;
 }
-.goal-card .wallet-card-identity {
+.savings-grid .goal-card:first-child {
+  border-start-start-radius: 16px;
+  border-start-end-radius: 16px;
+}
+.savings-grid .goal-card:last-child {
+  border-end-start-radius: 16px;
+  border-end-end-radius: 16px;
+}
+.savings-grid .goal-card + .goal-card {
+  border-top: 0;
+}
+.goal-card > button {
+  position: absolute;
+  top: 16px;
+  right: 12px;
+}
+.savings-grid .goal-card:first-child summary {
+  border-start-start-radius: 15px;
+  border-start-end-radius: 15px;
+}
+.savings-grid .goal-card:last-child details:not([open]) summary {
+  border-end-start-radius: 15px;
+  border-end-end-radius: 15px;
+}
+.goal-disclosure summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) 56px repeat(3, minmax(0, 1fr)) 20px;
   align-items: center;
+  gap: 20px;
+  padding: 7px 60px 7px 20px;
+  list-style: none;
+  cursor: pointer;
+  border-radius: inherit;
+}
+.goal-disclosure summary::-webkit-details-marker {
+  display: none;
+}
+.goal-disclosure[open] summary,
+.goal-disclosure summary:hover {
+  background: color-mix(in srgb, var(--brand-text) 5%, transparent);
+}
+.goal-disclosure[open] summary > .icon {
+  transform: rotate(180deg);
+}
+.goal-disclosure summary > .icon {
+  color: var(--ink-2);
+  width: 16px;
+}
+.goal-disclosure .wallet-card-identity {
   gap: 12px;
+  align-items: center;
   min-width: 0;
 }
-.goal-card .wallet-icon-pill {
+.goal-disclosure .wallet-icon-pill {
+  width: 36px;
+  height: 36px;
   background: color-mix(in srgb, currentColor 12%, transparent);
 }
-.goal-card .goal-card-heading h2 {
-  font-size: 18px;
-  letter-spacing: -0.03em;
-  line-height: 24px;
+.goal-disclosure h2 {
   margin: 0;
+  font-size: 16px;
+  line-height: 1.35;
   overflow-wrap: anywhere;
 }
-.goal-card .goal-state,
-.goal-figures dt,
-.goal-balance span {
-  font-size: 13px;
+.goal-disclosure .progress-ring {
+  width: 56px;
+  height: 56px;
+}
+.goal-disclosure .progress-ring text {
+  font-size: 22px;
+}
+.goal-values {
+  display: contents;
+}
+.goal-held,
+.goal-spent,
+.goal-target {
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.goal-held span,
+.goal-spent span,
+.goal-target span,
+.goal-state,
+.goal-figures dt {
   color: var(--ink-2);
-  line-height: 20px;
+  font-size: 13px;
 }
-.goal-summary {
-  display: grid;
-  gap: 18px;
-  align-items: center;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
+.goal-held strong,
+.goal-spent strong,
+.goal-target strong {
+  display: block;
+  font-size: 16px;
 }
-.goal-balance {
+.goal-spent strong,
+.goal-target strong {
+  font-weight: 500;
+}
+.goal-expanded,
+.goal-figures {
   display: flex;
   align-items: center;
-  gap: 20px;
-}
-.goal-balance .progress-ring {
-  width: 104px;
-  height: 104px;
-  flex: none;
-}
-.goal-balance .progress-ring text {
-  font-size: 20px;
-}
-.goal-balance strong {
-  display: block;
-  font-size: clamp(24px, 7cqi, 36px);
-  letter-spacing: -0.045em;
-  font-weight: 660;
-  line-height: 1.2;
-  margin: 3px 0;
-}
-.goal-figures {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 16px 28px;
   margin: 0;
-  padding: 18px 0 0;
-  border-top: 1px solid var(--line);
+}
+.goal-expanded {
+  padding: 14px 20px;
+  justify-content: space-between;
 }
 .goal-figures dd {
-  font-size: clamp(13px, 3.6cqi, 18px);
   font-weight: 600;
-  line-height: 1.5;
-  margin: 4px 0 0;
-  letter-spacing: -0.02em;
+  margin: 0;
+  overflow-wrap: anywhere;
 }
-.savings-grid .goal-card .phase2-actions {
-  margin: auto 0 0;
-  gap: 10px;
-  justify-content: flex-start;
+.goal-expanded .phase2-actions {
+  margin: 0;
+  gap: 8px;
 }
-@container (min-width:800px) {
-  .goal-summary {
-    grid-template-columns: minmax(0, 44fr) minmax(0, 53fr);
-    gap: 3%;
+@container (max-width: 680px) {
+  .goal-disclosure summary {
+    grid-template-columns: 48px minmax(0, 1fr) 16px;
+    gap: 2px 10px;
+    padding: 12px 46px 12px 10px;
   }
-  .goal-card .goal-balance {
-    border-right: 1px solid var(--line);
-    padding-right: 18px;
+  .goal-card > button {
+    top: 18px;
+    right: 5px;
   }
-  .goal-card .goal-balance .progress-ring {
-    width: 120px;
-    height: 120px;
+  .goal-disclosure .wallet-icon-pill,
+  .goal-target {
+    display: none;
   }
-  .goal-card .goal-figures {
+  .goal-disclosure .progress-ring {
+    width: 48px;
+    height: 48px;
+    grid-column: 1;
+    grid-row: 1/3;
+  }
+  .goal-disclosure .progress-ring text {
+    font-size: 24px;
+  }
+  .goal-disclosure summary > .icon {
+    grid-column: 3;
+    grid-row: 1/3;
+  }
+  .goal-disclosure .wallet-card-identity {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .goal-disclosure h2 {
+    font-size: 15px;
+  }
+  .goal-values {
+    display: flex;
+    grid-column: 2;
+    grid-row: 2;
+    flex-wrap: wrap;
+    gap: 0 4px;
     align-items: baseline;
-    gap: 16px;
-    border: 0;
-    padding: 0;
   }
-  .goal-card .goal-figures dd {
-    font-size: clamp(16px, 2cqi, 23px);
+  .goal-spent {
+    order: 3;
+    flex-basis: 100%;
+    text-align: left;
+    font-size: 13px;
+    color: var(--ink-2);
   }
-  .goal-card .goal-actions-primary {
-    padding-top: 18px;
-    border-top: 1px solid var(--line);
+  .goal-spent strong {
+    display: inline;
+    margin-left: 5px;
+    font-size: 13px;
   }
-}
-@container (max-width:380px) {
-  .goal-balance {
+  .goal-mobile-target {
+    display: block;
+  }
+  .goal-held span {
+    margin-right: 5px;
+  }
+  .goal-held,
+  .goal-target {
+    text-align: left;
+  }
+  .goal-held strong,
+  .goal-target strong {
+    display: inline;
+    font-size: 13px;
+  }
+  .goal-target {
+    color: var(--ink-2);
+  }
+  .goal-expanded {
+    padding: 12px;
     gap: 12px;
   }
-  .goal-balance .progress-ring {
-    width: 78px;
-    height: 78px;
-  }
+  .goal-expanded .phase2-actions,
   .goal-figures {
-    grid-auto-flow: row;
-    gap: 8px;
-    padding-top: 14px;
-  }
-  .goal-figures > div {
-    display: flex;
+    width: 100%;
     justify-content: space-between;
-    align-items: baseline;
-    gap: 10px;
+    gap: 8px;
   }
-  .goal-figures dd {
-    margin: 0;
-    font-size: 15px;
-    text-align: right;
-  }
-  .goal-actions-primary > :is(a, button) {
-    padding-inline: 10px;
+  .goal-expanded .phase2-actions > :is(a, button) {
     flex: 1 1 auto;
     font-size: 13px;
+    padding-inline: 6px;
   }
 }
 .allocation-form {
   font-variant-numeric: tabular-nums;
+}
+.allocation-form > .field + .field {
+  margin-top: 16px;
 }
 .allocation-recipient {
   display: flex;
@@ -725,79 +937,6 @@
   color: var(--ink);
   font-weight: 650;
   margin-top: 4px;
-}
-.allocation-wallets {
-  border: 0;
-  padding: 0;
-  margin: 0 0 18px;
-  min-width: 0;
-}
-.allocation-wallets legend {
-  line-height: 20px;
-  font-size: 14px;
-  font-weight: 550;
-  color: var(--ink-2);
-  margin: 0 0 8px;
-  padding: 0;
-}
-.allocation-wallets > div {
-  display: grid;
-  gap: 8px;
-  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
-  max-height: 222px;
-  overflow: auto;
-  padding: 3px;
-  margin: -3px;
-}
-.allocation-wallets label {
-  cursor: pointer;
-  position: relative;
-  display: grid;
-  align-content: start;
-  gap: 4px;
-  padding: 12px;
-  border-radius: 12px;
-  border: 1px solid var(--line);
-  min-width: 0;
-  background: var(--surface);
-  color: var(--ink);
-  overflow-wrap: anywhere;
-}
-.allocation-wallets label:has(:checked) {
-  background: var(--brand-soft);
-  border-color: var(--brand-text);
-}
-.allocation-wallets label:has(:focus-visible) {
-  outline: 2px solid var(--ring);
-  outline-offset: 1px;
-}
-.allocation-wallets label:hover {
-  border-color: var(--brand-text);
-}
-.allocation-wallets label > span {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 9px;
-  background: color-mix(in srgb, currentColor 12%, transparent);
-}
-.allocation-wallets label > .icon {
-  position: absolute;
-  top: 14px;
-  right: 12px;
-  color: var(--brand-text);
-}
-.allocation-wallets strong {
-  margin-top: 3px;
-  font-size: 14px;
-  font-weight: 620;
-}
-.allocation-wallets small {
-  font-size: 13px;
-  line-height: 18px;
-  font-weight: 450;
-  color: var(--ink-2);
 }
 .allocation-impact p {
   font-size: 13px;
@@ -843,29 +982,6 @@
 @media (max-width: 640px) {
   .allocation-available {
     margin-bottom: 16px;
-  }
-  .allocation-wallets label {
-    grid-template-columns: 32px 1fr 20px;
-    align-items: center;
-    gap: 0 8px;
-    padding: 9px 10px;
-  }
-  .allocation-wallets > div {
-    grid-template-columns: 1fr;
-    max-height: 210px;
-    gap: 6px;
-  }
-  .allocation-wallets label > span {
-    grid-row: 1/3;
-  }
-  .allocation-wallets label strong {
-    margin: 0;
-  }
-  .allocation-wallets label small {
-    grid-column: 2;
-  }
-  .allocation-wallets label > .icon {
-    top: calc(50% - 9px);
   }
   .allocation-impact dl {
     padding: 12px;

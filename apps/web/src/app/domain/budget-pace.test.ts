@@ -55,7 +55,7 @@ describe(
         });
         expect(budgetChip(760_000, 1_200_000, 11 / 30)).toEqual({
           tone: 'warn',
-          label: 'Chi nhanh hơn nhịp',
+          label: 'Chi nhanh hơn dự kiến',
         });
         expect(budgetChip(335_000, 800_000, 11 / 30)).toBeNull();
         expect(budgetChip(760_000, 1_200_000, null)).toBeNull();

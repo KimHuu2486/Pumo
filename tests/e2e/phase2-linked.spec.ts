@@ -230,6 +230,7 @@ async function goalEntry({ page }: { page: Page }): Promise<void> {
     .getByRole('button', { name: 'Tạo mục tiêu', exact: true })
     .click();
   const card = cardByHeading(page, 'Quỹ sách kiểm thử');
+  await card.locator('.goal-disclosure > summary').click();
   await card
     .getByRole('button', { name: '+ Bổ sung tiền', exact: true })
     .click();
@@ -241,7 +242,7 @@ async function goalEntry({ page }: { page: Page }): Promise<void> {
   const before = await readOwnerLedger(page);
   const goal = before.goals.at(-1)!;
   await card
-    .getByRole('button', { name: 'Chi từ mục tiêu', exact: true })
+    .getByRole('button', { name: 'Ghi khoản chi', exact: true })
     .click();
   await expect(page).toHaveURL(/#\/goals/);
   await expect(
