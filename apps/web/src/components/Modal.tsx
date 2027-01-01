@@ -38,15 +38,22 @@ export function Modal({
     return JSON.stringify(
       Array.from(
         dialog.querySelectorAll<
-          HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
-        >('input:not([type=hidden]),textarea,select'),
+          | HTMLInputElement
+          | HTMLTextAreaElement
+          | HTMLSelectElement
+          | HTMLButtonElement
+        >(
+          'input:not([type=hidden]),textarea,select,button[data-track-draft][aria-pressed]',
+        ),
         /** Capture the visible input state. @param input Draft control. @returns Current value or check state. */ (
           input,
         ) =>
-          input instanceof HTMLInputElement &&
-          (input.type === 'checkbox' || input.type === 'radio')
-            ? input.checked
-            : input.value,
+          input instanceof HTMLButtonElement
+            ? input.getAttribute('aria-pressed')
+            : input instanceof HTMLInputElement &&
+                (input.type === 'checkbox' || input.type === 'radio')
+              ? input.checked
+              : input.value,
       ),
     );
   }

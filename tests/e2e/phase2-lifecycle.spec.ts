@@ -215,27 +215,27 @@ async function schedules({ page }: { page: Page }): Promise<void> {
   await page.getByLabel('Ngày đến hạn đầu tiên').fill('2026-11-12');
   await page.getByRole('button', { name: 'Lưu lịch', exact: true }).click();
   await page.getByRole('tab', { name: /^Danh sách lịch/ }).click();
+  await page
+    .getByRole('button', { name: 'Tùy chọn lịch Lịch vòng đời' })
+    .click();
   await cardByHeading(page, 'Lịch vòng đời')
     .getByRole('button', { name: 'Sửa lịch', exact: true })
     .click();
   await page.getByLabel('Tên lịch', { exact: true }).fill('Lịch đã sửa');
   await page.getByLabel('Số tiền dự kiến').fill('90000');
+  await page.getByRole('button', { name: 'Tùy chỉnh', exact: true }).click();
   await page.getByLabel('Đơn vị', { exact: true }).selectOption('week');
   await page.getByLabel('Lặp mỗi').fill('2');
   await page.getByRole('button', { name: 'Lưu lịch', exact: true }).click();
-  await chooseCardAction(
-    cardByHeading(page, 'Lịch đã sửa'),
-    'Tùy chọn lịch Lịch đã sửa',
-    'Tạm dừng lặp',
-  );
+  await cardByHeading(page, 'Lịch đã sửa')
+    .getByRole('button', { name: 'Tạm dừng lặp' })
+    .click();
   await expect(cardByHeading(page, 'Lịch đã sửa')).toContainText('Tạm dừng');
   expect((await readOwnerLedger(page)).schedules.at(-1)?.status).toBe('paused');
-  await chooseCardAction(
-    cardByHeading(page, 'Lịch đã sửa'),
-    'Tùy chọn lịch Lịch đã sửa',
-    'Tiếp tục lặp',
-  );
-  await expect(cardByHeading(page, 'Lịch đã sửa')).toContainText('Đang lặp');
+  await cardByHeading(page, 'Lịch đã sửa')
+    .getByRole('button', { name: 'Tiếp tục lặp' })
+    .click();
+  await expect(cardByHeading(page, 'Lịch đã sửa')).toContainText('Kỳ tới');
   expect((await readOwnerLedger(page)).schedules.at(-1)).toMatchObject({
     name: 'Lịch đã sửa',
     amount: 90000,
@@ -243,11 +243,9 @@ async function schedules({ page }: { page: Page }): Promise<void> {
     interval: 2,
     status: 'active',
   });
-  await chooseCardAction(
-    cardByHeading(page, 'Lịch đã sửa'),
-    'Tùy chọn lịch Lịch đã sửa',
-    'Xóa lịch định kỳ',
-  );
+  await cardByHeading(page, 'Lịch đã sửa')
+    .getByRole('button', { name: 'Xóa lịch định kỳ' })
+    .click();
   await page
     .getByRole('dialog')
     .getByRole('button', { name: 'Xác nhận xóa', exact: true })

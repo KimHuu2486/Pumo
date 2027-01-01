@@ -197,14 +197,17 @@ describe(
         });
 
         // Toggle kind Chi -> Thu -> Chi and submit: must never emit { targetType: 'purpose', targetId: undefined }
-        const kindSelect =
-          container.querySelector<HTMLSelectElement>('#schedule-kind')!;
-        act(
-          /** Toggles schedule kind from expense to income and back to expense. @returns No value. */ () => {
-            setSelectValue(kindSelect, 'income');
-            setSelectValue(kindSelect, 'expense');
-          },
-        );
+        for (const kind of ['income', 'expense']) {
+          act(
+            /** Change the transaction direction. @returns Nothing. */ () => {
+              container
+                .querySelector<HTMLButtonElement>(
+                  `.rc-kind button[value="${kind}"]`,
+                )!
+                .click();
+            },
+          );
+        }
         await act(
           /** Submits after toggling kind back to expense. @returns Promise settling after submit. */ async () => {
             form.dispatchEvent(

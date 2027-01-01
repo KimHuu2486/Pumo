@@ -1,4 +1,5 @@
 /** Purpose: Review pending bank transactions and classify them in context. */
+import { MetaDivider } from '../../components/MetaDivider';
 import { useState, type JSX } from 'react';
 
 import { matchClassificationRule } from '../../app/domain/classification-rules';
@@ -231,7 +232,9 @@ export function PendingInbox({
           <span className="pending-copy" id={'pending-' + tx.id}>
             <strong>{note}</strong>
             <small>
-              {source?.name} · {tx.occurredAt.slice(11, 16)}
+              {source?.name}
+              <MetaDivider />
+              {tx.occurredAt.slice(11, 16)}
             </small>
           </span>
           <span className="pending-hint">

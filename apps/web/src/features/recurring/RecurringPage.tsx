@@ -1,12 +1,18 @@
 /** Purpose: Manage expected schedules and handle due occurrences separately from actual payments. */
+import { MetaDivider } from '../../components/MetaDivider';
 import { useState, type JSX } from 'react';
-import { addCalendarDays, getScenarioDate } from '../../app/domain/dates';
+import {
+  addCalendarDays,
+  formatDate,
+  getScenarioDate,
+} from '../../app/domain/dates';
 import { formatMoney } from '../../app/domain/money';
 import type { RecurringCommand } from '../../app/domain/phase2-recurring';
 import type { LedgerState, Occurrence, Schedule } from '../../app/models/index';
 import { RecurringIcon } from '../../components/RecurringIcon';
 import { useActiveTheme } from '../../hooks/useActiveTheme';
-import { ActionPopover } from '../../components/ActionPopover';
+import { usePageChrome } from '../../components/page-chrome-context';
+import './recurring.css';
 import { Icon } from '../../components/Button';
 import { PageHeader, Tabs } from '../../components/FeatureUI';
 import { Modal } from '../../components/Modal';
@@ -20,7 +26,7 @@ interface Props {
   dispatch: (command: RecurringCommand) => Promise<void>;
 }
 
-/** Render schedule and occurrence workflow with clean overflow menus and modal delete confirmation.
+/** Render schedule and occurrence workflow with inline details and modal delete confirmation.
  * @returns Rendered interface.
  */
 export function RecurringPage({
@@ -33,6 +39,8 @@ export function RecurringPage({
     history ? 'history' : 'pending',
   );
   const [prevHistory, setPrevHistory] = useState(history);
+  const mobile = usePageChrome()?.isMobile;
+  const [expanded, setExpanded] = useState<string>();
   const [filter, setFilter] = useState('all');
   const [edit, setEdit] = useState<Schedule | null | undefined>();
   const [selected, setSelected] = useState<Occurrence | undefined>(
@@ -113,6 +121,35 @@ export function RecurringPage({
     ),
   );
 
+  const payments = new Map(
+    ledger.transactions.map(
+      /** Index linked payments. @param tx Actual transaction. @returns Lookup pair. */ (
+        tx,
+      ) => [tx.id, tx],
+    ),
+  );
+  const nextDates = new Map<string, string>();
+  const forecast = { income: 0, expense: 0 };
+  for (const item of ledger.occurrences) {
+    if (item.status !== 'pending' || item.dueDate < today) continue;
+    if (item.dueDate < (nextDates.get(item.scheduleId) ?? '9999-12-31'))
+      nextDates.set(item.scheduleId, item.dueDate);
+    if (item.dueDate > today && item.dueDate <= upcomingCutoff)
+      forecast[item.kind] += item.amount;
+  }
+  /** Prefer the actual booking date for completed payments. @param item Scheduled payment. @returns Calendar day. */
+  function displayDate(item: Occurrence): string {
+    return (
+      (item.status === 'confirmed' &&
+        item.transactionId &&
+        payments.get(item.transactionId)?.occurredAt.slice(0, 10)) ||
+      item.dueDate
+    );
+  }
+  /** Group adjacent pending payments by urgency. @param date Due day. @returns Group heading. */
+  function group(date: string): string {
+    return date < today ? 'Quá hạn' : date === today ? 'Hôm nay' : 'Sắp tới';
+  }
   const rows = ledger.occurrences
     .filter(
       /** Filters entries for this view. @param item Current item in the collection. @returns Whether to keep the entry. */ (
@@ -132,27 +169,33 @@ export function RecurringPage({
       /** Compares entries for display order. @param a A used by this operation. @param b B used by this operation. @returns Comparison result. */ (
         a,
         b,
-      ) => a.dueDate.localeCompare(b.dueDate),
+      ) =>
+        tab === 'history'
+          ? displayDate(b).localeCompare(displayDate(a))
+          : a.dueDate.localeCompare(b.dueDate),
     );
 
+  const createButton = (
+    <button
+      type="button"
+      className="primary"
+      aria-label="+ Tạo lịch định kỳ"
+      onClick={
+        /** Start a new schedule. @returns Nothing. */ () => setEdit(null)
+      }
+    >
+      + Tạo lịch{!mobile && ' định kỳ'}
+    </button>
+  );
+  const entries: (Schedule | Occurrence)[] =
+    tab === 'schedules' ? activeSchedules : rows;
   return (
     <section className="phase2-page recurring-page">
       <PageHeader
         title="Lịch định kỳ"
-        actions={
-          <button
-            type="button"
-            className="primary"
-            onClick={
-              /** Handles activation of this control. @returns No value. */ () =>
-                setEdit(null)
-            }
-          >
-            + Tạo lịch định kỳ
-          </button>
-        }
+        actions={mobile ? undefined : createButton}
+        mobileAction={createButton}
       />
-
       <Tabs
         label="Lịch định kỳ"
         items={[
@@ -162,16 +205,20 @@ export function RecurringPage({
             badge: pendingTotal,
             active: tab === 'pending',
             onClick:
-              /** Handles on click for the current view. @returns No value. */ () =>
-                setTab('pending'),
+              /** Handles on click for the current view. @returns No value. */ () => {
+                setExpanded(undefined);
+                setTab('pending');
+              },
           },
           {
             id: 'history',
             label: 'Lịch sử kỳ',
             active: tab === 'history',
             onClick:
-              /** Handles on click for the current view. @returns No value. */ () =>
-                setTab('history'),
+              /** Handles on click for the current view. @returns No value. */ () => {
+                setExpanded(undefined);
+                setTab('history');
+              },
           },
           {
             id: 'schedules',
@@ -179,8 +226,10 @@ export function RecurringPage({
             badge: activeSchedules.length,
             active: tab === 'schedules',
             onClick:
-              /** Handles on click for the current view. @returns No value. */ () =>
-                setTab('schedules'),
+              /** Handles on click for the current view. @returns No value. */ () => {
+                setExpanded(undefined);
+                setTab('schedules');
+              },
           },
         ]}
       />
@@ -192,216 +241,225 @@ export function RecurringPage({
       )}
 
       {tab === 'pending' && (
-        <div
-          className="recurring-filters"
-          role="group"
-          aria-label="Trạng thái hạn"
-        >
-          {(
-            [
-              ['all', 'Tất cả'],
-              ['overdue', 'Quá hạn'],
-              ['today', 'Hôm nay'],
-              ['upcoming', '7 ngày tới'],
-            ] as const
-          ).map(
-            /** Offer each due window directly. @param option Filter value and caption. @returns Filter button. */ ([
-              value,
-              label,
-            ]) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={filter === value}
-                onClick={
-                  /** Select this due window. @returns Nothing. */ () =>
-                    setFilter(value)
-                }
-              >
-                {label}
-              </button>
-            ),
-          )}
+        <div className="rc-tools">
+          <div className="rc-forecast">
+            <strong>7 ngày tới</strong>
+            <span>
+              Thu{' '}
+              <b className="money-positive">{formatMoney(forecast.income)}</b>
+            </span>
+            <span>
+              Chi <b>{formatMoney(forecast.expense)}</b>
+            </span>
+          </div>
+          <div
+            className="recurring-filters"
+            role="group"
+            aria-label="Trạng thái hạn"
+          >
+            {(
+              [
+                ['all', 'Tất cả'],
+                ['overdue', 'Quá hạn'],
+                ['today', 'Hôm nay'],
+                ['upcoming', '7 ngày tới'],
+              ] as const
+            ).map(
+              /** Offer each due window directly. @param option Filter value and caption. @returns Filter button. */ ([
+                value,
+                label,
+              ]) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={filter === value}
+                  onClick={
+                    /** Select this due window. @returns Nothing. */ () => {
+                      setExpanded(undefined);
+                      setFilter(value);
+                    }
+                  }
+                >
+                  {label}
+                </button>
+              ),
+            )}
+          </div>
         </div>
       )}
-
-      <div className="ledger-list recurring-list">
-        {tab === 'schedules'
-          ? activeSchedules.map(
-              /** Transforms one element for the caller. @param item Current item in the collection. @returns Transformed element. */ (
-                item,
-              ) => (
-                <article className="recurring-row ledger-row" key={item.id}>
+      <div className="rc-list">
+        {entries.map(
+          /** Render a single expandable schedule or payment. @param item Ledger entry. @param index List position. @returns Disclosure. */ (
+            item,
+            index,
+          ) => {
+            const schedule = 'unit' in item ? item : undefined;
+            const period = 'dueDate' in item ? item : undefined;
+            const actual =
+              period?.status === 'confirmed' && period.transactionId
+                ? payments.get(period.transactionId)
+                : undefined;
+            const day = period ? displayDate(period) : '';
+            const heading = period && tab === 'pending' ? group(day) : '';
+            const groupId = heading
+              ? 'rc-group-' +
+                (day < today ? 'late' : day === today ? 'today' : 'upcoming')
+              : undefined;
+            const open = expanded === item.id;
+            const wallet =
+              sourceNames.get(actual?.sourceId || item.sourceId) ||
+              'Chưa gán ví';
+            const frequency = schedule
+              ? (schedule.interval === 1 ? 'Hằng ' : schedule.interval + ' ') +
+                { day: 'ngày', week: 'tuần', month: 'tháng', year: 'năm' }[
+                  schedule.unit
+                ]
+              : '';
+            const next = schedule
+              ? (nextDates.get(schedule.id) ?? schedule.nextDueDate)
+              : '';
+            const status = schedule
+              ? schedule.status === 'active'
+                ? 'Kỳ tới ' + formatDate(next)
+                : 'Tạm dừng'
+              : period?.status === 'confirmed'
+                ? actual
+                  ? 'Đã ghi'
+                  : 'Đã xác nhận · Dự kiến'
+                : period?.status === 'skipped'
+                  ? 'Đã bỏ qua'
+                  : '';
+            return (
+              <article
+                key={item.id}
+                className="rc-entry"
+                aria-describedby={groupId}
+              >
+                {heading &&
+                  (!index || group(rows[index - 1]!.dueDate) !== heading) && (
+                    <h3
+                      id={groupId}
+                      className={'rc-group' + (day < today ? ' late' : '')}
+                    >
+                      {heading}
+                    </h3>
+                  )}
+                <div className="rc-summary">
                   <RecurringIcon
                     item={item}
                     purposes={purposes}
                     theme={theme}
                   />
-                  <div className="ledger-copy">
-                    <div className="ledger-title">
-                      <h2>{item.name}</h2>
-                      <span
-                        className={`phase2-badge ${item.status === 'active' ? '' : 'phase2-badge--closed'}`}
-                      >
-                        {item.status === 'active' ? 'Đang lặp' : 'Tạm dừng'}
-                      </span>
-                    </div>
-                    <p className="ledger-meta">
-                      <span>
-                        {item.kind === 'expense' ? 'Khoản chi' : 'Khoản thu'}
-                      </span>
-
-                      <span>
-                        {sourceNames.get(item.sourceId) || 'Chưa gán ví nguồn'}
-                      </span>
-                    </p>
-                  </div>
-                  <strong
-                    className={`ledger-amount${item.kind === 'income' ? ' money-positive' : ''}`}
-                  >
-                    {item.kind === 'income' ? '+' : '−'}
-                    {formatMoney(item.amount)}
-                  </strong>
-                  <div className="phase2-actions">
+                  <div className="rc-copy">
+                    <h2 id={`rc-name-${item.id}`}>{item.name}</h2>
                     <button
+                      aria-describedby={`rc-name-${item.id}`}
                       type="button"
-                      className="secondary compact-button"
+                      aria-expanded={open}
+                      aria-label={
+                        schedule
+                          ? 'Tùy chọn lịch ' + item.name
+                          : tab === 'pending'
+                            ? 'Xử lý kỳ'
+                            : 'Chi tiết'
+                      }
                       onClick={
-                        /** Handles activation of this control. @returns No value. */ () =>
-                          setEdit(item)
+                        /** Toggle the selected entry. @returns Nothing. */ () =>
+                          setExpanded(open ? undefined : item.id)
+                      }
+                    >
+                      <Icon name="down" className="rc-arrow" />
+                    </button>
+                    <span>
+                      {frequency || formatDate(day)}
+                      <MetaDivider />
+                      {wallet}
+                    </span>
+                  </div>
+                  <div className="rc-value">
+                    <strong
+                      className={
+                        item.status === 'skipped'
+                          ? 'rc-skipped'
+                          : item.kind === 'income'
+                            ? 'money-positive'
+                            : ''
+                      }
+                    >
+                      {item.kind === 'income' ? '+' : '−'}
+                      {formatMoney(actual?.amount ?? item.amount)}
+                    </strong>
+                    {status && <span>{status}</span>}
+                  </div>
+                </div>
+                {open && schedule && (
+                  <div className="rc-actions">
+                    <button
+                      className="secondary"
+                      type="button"
+                      onClick={
+                        /** Edit the schedule. @returns Nothing. */ () =>
+                          setEdit(schedule)
                       }
                     >
                       Sửa lịch
                     </button>
-                    <ActionPopover label={`Tùy chọn lịch ${item.name}`}>
-                      {
-                        /** Runs the callback for the current operation. @param closeMenu Callback that closes the active menu. @returns Rendered interface. */ (
-                          closeMenu,
-                        ) => (
-                          <div className="popover-action-list">
-                            <button
-                              type="button"
-                              className="popover-action-item"
-                              onClick={
-                                /** Handles activation of this control. @returns No value. */ () => {
-                                  closeMenu();
-                                  void run({
-                                    type:
-                                      item.status === 'active'
-                                        ? 'pauseSchedule'
-                                        : 'resumeSchedule',
-                                    scheduleId: item.id,
-                                  });
-                                }
-                              }
-                            >
-                              <Icon
-                                name={
-                                  item.status === 'active' ? 'pause' : 'play'
-                                }
-                              />
-                              {item.status === 'active'
-                                ? 'Tạm dừng lặp'
-                                : 'Tiếp tục lặp'}
-                            </button>
-                            <hr className="popover-divider" />
-                            <button
-                              type="button"
-                              className="popover-action-item popover-action-danger"
-                              onClick={
-                                /** Handles activation of this control. @returns No value. */ () => {
-                                  closeMenu();
-                                  setDeleteTarget(item);
-                                }
-                              }
-                            >
-                              <Icon name="trash" /> Xóa lịch định kỳ
-                            </button>
-                          </div>
-                        )
-                      }
-                    </ActionPopover>
-                  </div>
-                </article>
-              ),
-            )
-          : rows.map(
-              /** Transforms one element for the caller. @param item Current item in the collection. @returns Transformed element. */ (
-                item,
-              ) => (
-                <article className="recurring-row ledger-row" key={item.id}>
-                  <RecurringIcon
-                    item={item}
-                    purposes={purposes}
-                    theme={theme}
-                  />
-                  <div className="ledger-copy">
-                    <div className="ledger-title">
-                      <h2>{item.name}</h2>
-                      <span
-                        className={`phase2-badge phase2-badge--${item.status !== 'pending' ? 'closed' : item.dueDate < today ? 'overdue' : item.dueDate === today ? 'today' : 'upcoming'}`}
-                      >
-                        {item.status === 'confirmed'
-                          ? 'Đã hoàn thành'
-                          : item.status === 'skipped'
-                            ? 'Đã bỏ qua'
-                            : item.dueDate < today
-                              ? 'Quá hạn'
-                              : item.dueDate === today
-                                ? 'Hôm nay'
-                                : 'Sắp đến hạn'}
-                      </span>
-                    </div>
-                    <p className="ledger-meta">
-                      <span>
-                        Hạn: {item.dueDate.split('-').reverse().join('/')}
-                      </span>
-
-                      <span>
-                        {sourceNames.get(item.sourceId) || 'Chưa cài đặt ví'}
-                      </span>
-                    </p>
-                  </div>
-                  <strong
-                    className={`ledger-amount${item.kind === 'income' ? ' money-positive' : ''}`}
-                  >
-                    {item.kind === 'income' ? '+' : '−'}
-                    {formatMoney(item.amount)}
-                  </strong>
-                  <div className="phase2-actions">
                     <button
+                      className="secondary"
                       type="button"
-                      className="secondary compact-button"
                       onClick={
-                        /** Handles activation of this control. @returns No value. */ () =>
-                          setSelected(item)
+                        /** Change recurrence state. @returns Nothing. */ () =>
+                          void run({
+                            type:
+                              schedule.status === 'active'
+                                ? 'pauseSchedule'
+                                : 'resumeSchedule',
+                            scheduleId: schedule.id,
+                          })
                       }
                     >
-                      {item.status === 'pending' ? 'Xử lý kỳ' : 'Chi tiết'}
+                      {schedule.status === 'active'
+                        ? 'Tạm dừng lặp'
+                        : 'Tiếp tục lặp'}
+                    </button>
+                    <button
+                      className="rc-delete"
+                      type="button"
+                      aria-label="Xóa lịch định kỳ"
+                      onClick={
+                        /** Ask before deleting. @returns Nothing. */ () =>
+                          setDeleteTarget(schedule)
+                      }
+                    >
+                      <Icon name="trash" /> Xóa
                     </button>
                   </div>
-                </article>
-              ),
-            )}
-
-        {tab !== 'schedules' && rows.length === 0 && (
-          <div className="phase2-empty">
-            Không có kỳ định kỳ nào phù hợp với bộ lọc hiện tại.
-          </div>
+                )}
+                {open && period && (
+                  <OccurrenceDialog
+                    inline
+                    ledger={ledger}
+                    occurrence={period}
+                    dispatch={dispatch}
+                    onClose={
+                      /** Collapse after handling. @returns Nothing. */ () =>
+                        setExpanded(undefined)
+                    }
+                  />
+                )}
+              </article>
+            );
+          },
         )}
-        {tab === 'schedules' && activeSchedules.length === 0 && (
+        {!entries.length && (
           <div className="phase2-empty">
-            <p>Bạn chưa thiết lập lịch thu chi định kỳ nào.</p>
-            <button
-              type="button"
-              className="primary"
-              onClick={
-                /** Handles activation of this control. @returns No value. */ () =>
-                  setEdit(null)
-              }
-            >
-              + Tạo lịch đầu tiên
-            </button>
+            {tab === 'history'
+              ? 'Chưa có kỳ nào được xử lý.'
+              : tab === 'schedules'
+                ? 'Bạn chưa tạo lịch định kỳ.'
+                : filter === 'all'
+                  ? 'Không có kỳ nào chờ xử lý.'
+                  : 'Không có kỳ nào trong khoảng này.'}
           </div>
         )}
       </div>

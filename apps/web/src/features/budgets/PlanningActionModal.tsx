@@ -1,10 +1,11 @@
 /** Purpose: Render the modal dialogs for budget allocations, period plan editing and goal lifecycle operations. */
+import { TargetOptions } from '../../components/TargetOptions';
 import { useState } from 'react';
 import type { ChangeEvent, FormEvent, JSX } from 'react';
 import { apiMode } from '../../app/data/api-client';
 import {
   addCalendarDays,
-  formatDate,
+  formatBudgetPeriod,
   getScenarioDate,
 } from '../../app/domain/dates';
 import { formatMoney, parseMoney } from '../../app/domain/money';
@@ -475,14 +476,8 @@ export function PlanningActionModal({
     }
   }
 
-  const expensePurposeOptions = ledger.purposes.filter(isExpensePurpose).map(
-    /** Render one purpose select option. @param purpose Purpose wallet. @returns Option element. */ (
-      purpose,
-    ) => (
-      <option key={purpose.id} value={purpose.id}>
-        {purpose.name}
-      </option>
-    ),
+  const expensePurposeOptions = (
+    <TargetOptions rawIds purposes={ledger.purposes.filter(isExpensePurpose)} />
   );
 
   const savingGoal =
@@ -556,8 +551,8 @@ export function PlanningActionModal({
               </Field>
             </div>
             <p className="caption">
-              Kỳ hiện tại: {formatDate(ledger.period.start)} –{' '}
-              {formatDate(ledger.period.end)}. Thay đổi áp dụng từ kỳ tiếp theo.
+              Kỳ hiện tại: {formatBudgetPeriod(ledger.period)}. Thay đổi áp dụng
+              từ kỳ tiếp theo.
             </p>
             <div className="phase2-list">
               {planItems.map(
@@ -659,6 +654,7 @@ export function PlanningActionModal({
             {mode === 'transfer' && (
               <Field label="Từ mục đích" id="adjust-source">
                 <select
+                  className="transaction-target"
                   id="adjust-source"
                   name="source"
                   value={draft.source}
@@ -678,6 +674,7 @@ export function PlanningActionModal({
                 id="adjust-target"
               >
                 <select
+                  className="transaction-target"
                   id="adjust-target"
                   name="target"
                   value={draft.target}
@@ -775,10 +772,7 @@ export function PlanningActionModal({
               ) : (
                 candidate && (
                   <div className="allocation-preview">
-                    <p>
-                      Kỳ sau xử lý: {formatDate(candidate.period.start)} –{' '}
-                      {formatDate(candidate.period.end)}
-                    </p>
+                    <p>Kỳ sau xử lý: {formatBudgetPeriod(candidate.period)}</p>
                     {candidate.allocations.slice(ledger.allocations.length).map(
                       /** Render one simulated period grant line. @param row Allocation record. @returns Preview paragraph. */ (
                         row,

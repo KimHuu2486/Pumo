@@ -1,4 +1,5 @@
 /** Purpose: Edit history filters without changing applied results until valid. Input: current filter and fixture choices. Output: confirmed filter. */
+import { TargetOptions } from '../../components/TargetOptions';
 import { useState } from 'react';
 import type { ChangeEvent, FormEvent, JSX } from 'react';
 import type {
@@ -21,7 +22,6 @@ import {
 import { errorMessage } from '../../app/workspace-context';
 import { Field } from '../../components/FormField';
 import { Modal } from '../../components/Modal';
-import { TargetOptions } from './TransactionFormCore';
 interface FilterProps {
   earliest?: string;
   chips?: readonly { key: keyof TransactionFilter; label: string }[];
@@ -361,7 +361,6 @@ export function TransactionFilters({
               <option value="">Tất cả</option>
               <option value="purpose:unassigned">Chưa phân loại</option>
               <TargetOptions
-                showGoalBalance={false}
                 purposes={expensePurposes}
                 incomePurposes={incomePurposes}
                 goals={

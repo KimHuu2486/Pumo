@@ -1,4 +1,5 @@
 /** Purpose: List pending or unclassified transactions in place over Overview so users can classify without leaving the dashboard. */
+import { MetaDivider } from '../../components/MetaDivider';
 import type { JSX } from 'react';
 import { formatDate } from '../../app/domain/dates';
 import { formatMoney } from '../../app/domain/money';
@@ -53,7 +54,9 @@ export function PendingQueueModal({
                     <div className="pending-queue-meta">
                       <strong>{tx.note || 'Giao dịch chưa có ghi chú'}</strong>
                       <small>
-                        {formatDate(tx.occurredAt)} · {sourceLabel}
+                        {formatDate(tx.occurredAt)}
+                        <MetaDivider />
+                        {sourceLabel}
                       </small>
                     </div>
                     <strong

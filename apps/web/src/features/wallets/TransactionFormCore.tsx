@@ -1,12 +1,7 @@
 /** Purpose: Share transaction draft state, validation, fields, previews and option renderers across wallet forms. */
+import { TargetOptions } from '../../components/TargetOptions';
 import { useRef, useState } from 'react';
-import type {
-  CSSProperties,
-  ChangeEvent,
-  FocusEvent,
-  FormEvent,
-  JSX,
-} from 'react';
+import type { ChangeEvent, FocusEvent, FormEvent, JSX } from 'react';
 import { apiMode, businessTime } from '../../app/data/api-client';
 import { formatDate, getScenarioDate } from '../../app/domain/dates';
 import {
@@ -14,7 +9,14 @@ import {
   formatMoney,
   parseMoney,
 } from '../../app/domain/money';
-import { getLedgerSummary } from '../../app/domain/phase2-selectors';
+import { Icon } from '../../components/Button';
+import { useActiveTheme } from '../../hooks/useActiveTheme';
+import { displayColor } from '../../app/domain/palette';
+import {
+  getLedgerBudget,
+  getLedgerReport,
+  getLedgerSummary,
+} from '../../app/domain/phase2-selectors';
 import {
   getBudget,
   getSourceBalance,
@@ -27,6 +29,7 @@ import { errorMessage } from '../../app/workspace-context';
 import { Field } from '../../components/FormField';
 import { useSlidingIndicator } from '../../hooks/useSlidingIndicator';
 import {
+  walletIcon,
   EMPTY_SOURCE_LABEL,
   getAvailableManualSources,
 } from './wallet-helpers';
@@ -94,6 +97,7 @@ export function SourceOptions({
   sources: readonly PrototypeState['sources'][number][];
   showBalance: boolean;
 }): JSX.Element {
+  const theme = useActiveTheme();
   if (sources.length === 0) {
     return (
       <option value="" disabled>
@@ -107,35 +111,37 @@ export function SourceOptions({
         /** Render one source option. @param source Source wallet. @returns Option element. */ (
           source,
         ) => (
-          <option key={source.id} value={source.id}>
-            {showBalance
-              ? `${source.name} (${formatMoney(getSourceBalance(state, source.id))})`
-              : source.name}
-          </option>
-        ),
-      )}
-    </>
-  );
-}
-
-/** Render `<option>` elements for purpose wallets using `purpose:<id>` values. @param props Purpose wallet list. @returns Option elements fragment. */
-export function PurposeOptions({
-  purposes,
-}: {
-  purposes: readonly PrototypeState['purposes'][number][];
-}): JSX.Element {
-  return (
-    <>
-      {purposes.map(
-        /** Render one purpose option. @param purpose Purpose wallet. @returns Option element. */ (
-          purpose,
-        ) => (
           <option
-            key={purpose.id}
-            value={`purpose:${purpose.id}`}
-            style={{ '--target-color': purpose.color } as CSSProperties}
+            key={source.id}
+            value={source.id}
+            className={showBalance ? 'wallet-choice' : undefined}
           >
-            {purpose.name}
+            {showBalance ? (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="choice-icon"
+                  style={{
+                    color:
+                      'color' in source
+                        ? displayColor(source.color, theme)
+                        : 'var(--brand-text)',
+                  }}
+                >
+                  <Icon
+                    name={walletIcon('icon' in source ? source.icon : 'wallet')}
+                  />
+                </span>
+                <span>{source.name}</span>{' '}
+                <span className="choice-money">
+                  <span>(</span>
+                  {formatMoney(getSourceBalance(state, source.id))}
+                  <span>)</span>
+                </span>
+              </>
+            ) : (
+              source.name
+            )}
           </option>
         ),
       )}
@@ -187,7 +193,7 @@ export function TransactionFormFooter({
 
 interface TransactionFormCoreProps {
   state: PrototypeState;
-  variant: 'dialog' | 'editor';
+  variant: 'dialog' | 'editor' | 'recurring';
   showTime?: boolean;
   initialKind?: TransactionEntryKind;
   initialAmount?: string;
@@ -220,6 +226,7 @@ export function TransactionFormCore({
   onCancel,
 }: TransactionFormCoreProps): JSX.Element {
   const isDialog = variant === 'dialog';
+  const recurring = variant === 'recurring';
   const isLedger = 'goals' in state;
   const ledger = isLedger ? (state as LedgerState) : null;
   const availableSources = getAvailableManualSources(state);
@@ -276,9 +283,27 @@ export function TransactionFormCore({
   const targetGoalId = draft.target.startsWith('goal:')
     ? draft.target.slice(5)
     : '';
+  const bookingPeriod = ledger
+    ? ledger.periods.find(
+        /** Match the draft date to its inclusive budget period. @param period Candidate. @returns Whether it covers the date. */
+        (period) => period.start <= draft.date && draft.date <= period.end,
+      )
+    : draft.date >= state.period.start && draft.date <= state.period.end
+      ? state.period
+      : undefined;
+  /** Resolve a budget only when the selected date has a known period.
+   * @param id Purpose identifier.
+   * @returns Budget for that period, if available.
+   */
+  function bookingBudget(id: string) {
+    if (!bookingPeriod) return undefined;
+    return ledger
+      ? getLedgerBudget(ledger, id, bookingPeriod.id)
+      : getBudget(state, id);
+  }
   const budget =
     isDialog && activeKind === 'expense' && targetPurposeId
-      ? getBudget(state, targetPurposeId)
+      ? bookingBudget(targetPurposeId)
       : null;
   const selectedGoal =
     activeKind === 'expense' && targetGoalId && ledger
@@ -540,6 +565,36 @@ export function TransactionFormCore({
       : activeKind !== '' && (!apiMode || activeKind === 'expense'));
   const targetPurposes =
     activeKind === 'expense' ? expensePurposes : incomePurposes;
+  /** Describe the current period or held funds while choosing a destination.
+   * @param id Wallet or goal identifier.
+   * @param goal Whether this is a savings goal.
+   * @returns Amount with its meaning, when available.
+   */
+  function targetAmount(id: string, goal: boolean): string | undefined {
+    if (goal) {
+      const item = activeGoals.find(
+        /** Match the goal by ID. @param g Candidate. @returns Match. */ (g) =>
+          g.id === id,
+      );
+      return item ? 'Đang dành ' + formatMoney(item.held) : undefined;
+    }
+    if (activeKind === 'income') {
+      if (!ledger || !bookingPeriod || ledger.hitEntryCap) return undefined;
+      const report = getLedgerReport(ledger, {
+        from: bookingPeriod.start,
+        to: bookingPeriod.end,
+        purposeId: id,
+        type: 'income',
+      });
+      return 'Đã thu ' + formatMoney(report.income);
+    }
+    const current = bookingBudget(id);
+    if (!current) return undefined;
+    if (current.over > 0) return 'Vượt ' + formatMoney(current.over);
+    return current.limit
+      ? 'Còn ' + formatMoney(current.remaining)
+      : 'Chưa phân bổ';
+  }
   const targetLabel =
     activeKind === 'expense'
       ? isDialog
@@ -659,7 +714,15 @@ export function TransactionFormCore({
         </div>
       )}
 
-      <div className={isDialog ? 'form-grid' : 'phase2-fields'}>
+      <div
+        className={
+          isDialog
+            ? 'form-grid'
+            : recurring
+              ? 'phase2-fields rc-payment'
+              : 'phase2-fields'
+        }
+      >
         <Field
           label="Số tiền"
           id={fieldId('amount')}
@@ -682,7 +745,7 @@ export function TransactionFormCore({
           </div>
         </Field>
 
-        {!isDialog && (
+        {variant === 'editor' && (
           <Field label="Loại giao dịch" id="tx-kind">
             <select
               id="tx-kind"
@@ -702,6 +765,9 @@ export function TransactionFormCore({
         <Field
           label={activeKind === 'transfer' ? 'Ví chuyển' : 'Ví nguồn'}
           id={fieldId('sourceId')}
+          className={
+            recurring ? (showTarget ? 'rc-wallet' : 'full') : undefined
+          }
           error={isDialog ? errors.sourceId : undefined}
         >
           <select
@@ -750,17 +816,24 @@ export function TransactionFormCore({
           </Field>
         ) : showTarget ? (
           <Field
-            label={targetLabel}
+            label={
+              recurring
+                ? activeKind === 'expense'
+                  ? 'Mục đích / Mục tiêu'
+                  : 'Mục đích thu'
+                : targetLabel
+            }
             id={fieldId('target')}
             error={
               isDialog && activeKind === 'expense' ? errors.target : undefined
             }
-            className={!isDialog ? 'full' : undefined}
+            className={recurring ? 'rc-wallet' : !isDialog ? 'full' : undefined}
           >
             <select
               id={fieldId('target')}
               name="target"
-              className={isDialog ? 'transaction-target' : undefined}
+              className="transaction-target"
+              aria-label={recurring ? targetLabel : undefined}
               value={draft.target}
               onChange={change}
               onBlur={activeKind === 'expense' ? blur : undefined}
@@ -769,8 +842,8 @@ export function TransactionFormCore({
               <option value="">{targetEmpty}</option>
               <TargetOptions
                 purposes={targetPurposes}
+                amountLabel={targetAmount}
                 goals={activeKind === 'expense' ? activeGoals : []}
-                isDialog={isDialog}
               />
             </select>
           </Field>
@@ -885,74 +958,5 @@ export function TransactionFormCore({
         onCancel={onCancel}
       />
     </form>
-  );
-}
-
-/** Render compatible targets with a separate goal group in dialogs. @param props Eligible purposes and goals for the current action. @returns Native select options. */
-export function TargetOptions({
-  purposes: targetPurposes,
-  incomePurposes = [],
-  goals: activeGoals,
-  showGoalBalance = true,
-  isDialog = true,
-}: {
-  purposes: readonly PrototypeState['purposes'][number][];
-  goals: readonly LedgerState['goals'][number][];
-  showGoalBalance?: boolean;
-  incomePurposes?: readonly PrototypeState['purposes'][number][];
-  isDialog?: boolean;
-}): JSX.Element {
-  const groupedTargets =
-    isDialog && (activeGoals.length > 0 || incomePurposes.length > 0);
-  const richTargets =
-    showGoalBalance &&
-    groupedTargets &&
-    typeof CSS !== 'undefined' &&
-    CSS.supports?.('appearance', 'base-select');
-  const goalOptions = activeGoals.map(
-    /** Render one active goal option. @param goal Savings goal. @returns Option element. */ (
-      goal,
-    ) => (
-      <option
-        key={goal.id}
-        value={`goal:${goal.id}`}
-        data-balance={richTargets ? formatMoney(goal.held) : undefined}
-        aria-label={
-          richTargets
-            ? `${goal.name}, đang dành ${formatMoney(goal.held)}`
-            : undefined
-        }
-        style={{ '--target-color': goal.color } as CSSProperties}
-      >
-        {!showGoalBalance || richTargets
-          ? goal.name
-          : isDialog
-            ? `${goal.name} (đang dành ${formatMoney(goal.held)})`
-            : `Mục tiêu: ${goal.name} (${formatMoney(goal.held)})`}
-      </option>
-    ),
-  );
-
-  return (
-    <>
-      {groupedTargets && targetPurposes.length ? (
-        <optgroup label="Mục đích chi">
-          <PurposeOptions purposes={targetPurposes} />
-        </optgroup>
-      ) : (
-        <PurposeOptions purposes={targetPurposes} />
-      )}
-      {incomePurposes.length > 0 && (
-        <optgroup label="Mục đích thu">
-          <PurposeOptions purposes={incomePurposes} />
-        </optgroup>
-      )}
-      {activeGoals.length > 0 &&
-        (isDialog ? (
-          <optgroup label="Quỹ mục tiêu">{goalOptions}</optgroup>
-        ) : (
-          goalOptions
-        ))}
-    </>
   );
 }

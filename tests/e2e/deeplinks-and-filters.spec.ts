@@ -7,6 +7,7 @@ import {
   confirmPreview,
   login,
   pinDemoClock,
+  quickAddButton,
 } from './prototype-helpers';
 
 /** Verify direct receipt upload links still open the file picker view. @param context Browser fixture. @returns Verified deep-link. */
@@ -63,7 +64,7 @@ async function calendarPresets({ page }: { page: Page }): Promise<void> {
 
   await page.goto('./#/recurring');
   await page.getByRole('button', { name: '7 ngày tới', exact: true }).click();
-  await expect(page.locator('.recurring-row').first()).toBeVisible();
+  await expect(page.locator('.rc-entry').first()).toBeVisible();
 }
 test(
   'history and recurring filters compute week, month and 7-day ranges dynamically',
@@ -244,4 +245,26 @@ async function historyControls({ page }: { page: Page }): Promise<void> {
 test(
   'history controls filter notes and remove active conditions',
   historyControls,
+);
+
+/** Verify that backdating never reuses the active budget. @param context Browser fixture. @returns Completed assertions. */
+async function bookingPeriodChoices({ page }: { page: Page }): Promise<void> {
+  await pinDemoClock(page);
+  await login(page);
+  await quickAddButton(page).click();
+  const option = page.locator('#target option').filter({ hasText: 'Ăn uống' });
+  await expect(option).toHaveAttribute('data-amount', /Còn 440.000/);
+  await page.locator('#target').selectOption({ label: 'Ăn uống' });
+  await page.locator('#amount').fill('500000');
+  const warning = page.getByText(/Khoản chi vượt ngân sách còn lại/);
+  await expect(warning).toBeVisible();
+  await page.locator('#date').fill('2025-01-01');
+  await expect(option).not.toHaveAttribute('data-amount', /.+/);
+  await expect(warning).toHaveCount(0);
+  await page.locator('#date').fill('2026-11-11');
+  await expect(warning).toBeVisible();
+}
+test(
+  'transaction hints follow the selected booking period',
+  bookingPeriodChoices,
 );

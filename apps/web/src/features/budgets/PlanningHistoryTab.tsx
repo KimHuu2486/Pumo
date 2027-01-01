@@ -1,6 +1,7 @@
 /** Purpose: Render the Allocation History tab with period/target filters and disclosure rows. */
+import { TargetOptions } from '../../components/TargetOptions';
 import type { JSX } from 'react';
-import { formatDate } from '../../app/domain/dates';
+import { formatBudgetPeriod } from '../../app/domain/dates';
 import { formatMoney } from '../../app/domain/money';
 import type { LedgerState } from '../../app/models/index';
 import { Icon } from '../../components/Button';
@@ -77,7 +78,7 @@ export function PlanningHistoryTab({
                 period,
               ) => (
                 <option key={period.id} value={period.id}>
-                  {formatDate(period.start)} – {formatDate(period.end)}
+                  {formatBudgetPeriod(period)}
                 </option>
               ),
             )}
@@ -87,6 +88,7 @@ export function PlanningHistoryTab({
           <Icon name="layers" />
           <select
             id="allocation-purpose"
+            className="transaction-target"
             aria-label="Mục đích hoặc mục tiêu"
             value={purposeId}
             onChange={
@@ -96,24 +98,11 @@ export function PlanningHistoryTab({
             }
           >
             <option value="">Tất cả hạng mục</option>
-            {ledger.purposes.filter(isExpensePurpose).map(
-              /** Render one expense purpose option. @param purpose Purpose wallet. @returns Option element. */ (
-                purpose,
-              ) => (
-                <option key={purpose.id} value={purpose.id}>
-                  {purpose.name}
-                </option>
-              ),
-            )}
-            {Array.from(targetLookup.goals.values()).map(
-              /** Render one goal option. @param goal Savings goal. @returns Option element. */ (
-                goal,
-              ) => (
-                <option key={goal.id} value={goal.id}>
-                  Mục tiêu: {goal.name}
-                </option>
-              ),
-            )}
+            <TargetOptions
+              rawIds
+              purposes={ledger.purposes.filter(isExpensePurpose)}
+              goals={Array.from(targetLookup.goals.values())}
+            />
           </select>
         </label>
       </div>
@@ -167,11 +156,7 @@ export function PlanningHistoryTab({
                 <dl className="record-details">
                   <div>
                     <dt>Kỳ áp dụng</dt>
-                    <dd>
-                      {period
-                        ? `${formatDate(period.start)} – ${formatDate(period.end)}`
-                        : 'Kỳ trước'}
-                    </dd>
+                    <dd>{period ? formatBudgetPeriod(period) : 'Kỳ trước'}</dd>
                   </div>
                   <div>
                     <dt>Ghi nhận</dt>

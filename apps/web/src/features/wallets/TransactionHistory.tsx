@@ -1,4 +1,5 @@
 /** Purpose: Render day-grouped ledger history with daily nets, note search and detailed filter modal. */
+import { MetaDivider } from '../../components/MetaDivider';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, FormEvent, JSX, MouseEvent } from 'react';
 import {
@@ -403,7 +404,9 @@ export function TransactionHistory({
 
         <div className="history-meta-bar">
           <span aria-live="polite" title={range}>
-            {periodLabel} · {rows.length} giao dịch
+            {periodLabel}
+            <MetaDivider />
+            {rows.length} giao dịch
           </span>
           {rows.length > 1 && (
             <button
@@ -585,7 +588,9 @@ export function TransactionHistory({
                             <span className="history-row-main">
                               <strong>{transactionLabel}</strong>
                               <small>
-                                {clock} · {mobileLabel}
+                                {clock}
+                                <MetaDivider />
+                                {mobileLabel}
                               </small>
                             </span>
                             <span className="history-column">

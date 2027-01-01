@@ -1,12 +1,15 @@
 /** Purpose: Edit an expected schedule without recording any payment. */
+import { TargetOptions } from '../../components/TargetOptions';
 import { apiMode, PostWriteRefreshError } from '../../app/data/api-client';
 import { getScenarioDate } from '../../app/domain/dates';
 import { parseMoney } from '../../app/domain/money';
 import { useState, type JSX, type FormEvent } from 'react';
 import type { LedgerState, Schedule } from '../../app/models/index';
+import { Icon } from '../../components/Button';
+import { getWalletIconName } from '../../app/domain/wallet-appearance';
 import { Modal } from '../../components/Modal';
 import { Field } from '../../components/FormField';
-import { SourceOptions, TargetOptions } from '../wallets/TransactionFormCore';
+import { SourceOptions } from '../wallets/TransactionFormCore';
 interface Props {
   ledger: LedgerState;
   schedule?: Schedule;
@@ -40,6 +43,9 @@ export function ScheduleDialog({
       interval: 1,
       status: 'active',
     },
+  );
+  const [custom, setCustom] = useState(
+    draft.interval !== 1 || draft.unit === 'year',
   );
   const [amount, setAmount] = useState(schedule?.amount.toString() ?? '');
   const [error, setError] = useState('');
@@ -91,51 +97,67 @@ export function ScheduleDialog({
         ) => item.id === draft.targetId,
       )
     : undefined;
+  const source = activeSources.find(
+    /** Locate the chosen wallet. @param wallet Candidate source. @returns Selection flag. */ (
+      wallet,
+    ) => wallet.id === draft.sourceId,
+  );
+  const purpose = ledger.purposes.find(
+    /** Locate the chosen purpose. @param wallet Candidate purpose. @returns Selection flag. */ (
+      wallet,
+    ) => wallet.id === draft.targetId,
+  );
   return (
     <Modal
       protectDraft
       title={schedule ? 'Sửa lịch định kỳ' : 'Tạo lịch định kỳ'}
       onClose={onClose}
     >
-      <form onSubmit={submit} className="phase2-form">
-        <Field label="Tên lịch" id="schedule-name">
-          <input
-            id="schedule-name"
-            required
-            maxLength={100}
-            value={draft.name}
-            onChange={
-              /** Change name. @param event Input event. @returns No value. */ (
-                event,
-              ) => setDraft({ ...draft, name: event.target.value })
-            }
-          />
-        </Field>
+      <form onSubmit={submit} className="phase2-form rc-form">
         <div className="phase2-fields">
-          <Field label="Loại" id="schedule-kind">
-            <select
-              id="schedule-kind"
-              value={draft.kind}
+          <Field label="Tên lịch" id="schedule-name">
+            <input
+              id="schedule-name"
+              required
+              maxLength={100}
+              value={draft.name}
               onChange={
-                /** Change expected type. @param event Input event. @returns No value. */ (
+                /** Change name. @param event Input event. @returns No value. */ (
                   event,
-                ) => {
-                  const nextKind = event.target.value as Schedule['kind'];
-                  const nextTargetType =
-                    apiMode || nextKind === 'income' ? 'none' : 'purpose';
-                  setDraft({
-                    ...draft,
-                    kind: nextKind,
-                    targetType: nextTargetType,
-                    targetId: nextTargetType === 'none' ? undefined : '',
-                  });
-                }
+                ) => setDraft({ ...draft, name: event.target.value })
               }
-            >
-              <option value="expense">Chi</option>
-              <option value="income">Thu</option>
-            </select>
+            />
           </Field>
+          <div className="rc-kind" role="group" aria-label="Loại">
+            {(['expense', 'income'] as const).map(
+              /** Offer either money direction. @param nextKind New kind. @returns Choice. */ (
+                nextKind,
+              ) => (
+                <button
+                  key={nextKind}
+                  type="button"
+                  value={nextKind}
+                  data-track-draft
+                  aria-pressed={draft.kind === nextKind}
+                  onClick={
+                    /** Reset incompatible targets on change. @returns Nothing. */ () => {
+                      if (nextKind === draft.kind) return;
+                      const nextTargetType =
+                        apiMode || nextKind === 'income' ? 'none' : 'purpose';
+                      setDraft({
+                        ...draft,
+                        kind: nextKind,
+                        targetType: nextTargetType,
+                        targetId: nextTargetType === 'none' ? undefined : '',
+                      });
+                    }
+                  }
+                >
+                  {nextKind === 'expense' ? 'Chi' : 'Thu'}
+                </button>
+              ),
+            )}
+          </div>
           <Field label="Số tiền dự kiến" id="schedule-amount">
             <div className="money-input">
               <input
@@ -158,85 +180,134 @@ export function ScheduleDialog({
             </div>
           </Field>
           <Field label="Ví nguồn dự kiến" id="schedule-source">
-            <select
-              id="schedule-source"
-              value={activeSources.length > 0 ? draft.sourceId : ''}
-              onChange={
-                /** Change source. @param event Input event. @returns No value. */ (
-                  event,
-                ) => setDraft({ ...draft, sourceId: event.target.value })
-              }
-            >
-              {activeSources.length > 0 && (
-                <option value="">Chưa cài đặt</option>
-              )}
-              <SourceOptions
-                state={ledger}
-                sources={activeSources}
-                showBalance={false}
-              />
-            </select>
+            <div className="rc-picker">
+              <Icon name={source ? getWalletIconName(source) : 'wallet'} />
+              <select
+                id="schedule-source"
+                name="sourceId"
+                value={activeSources.length > 0 ? draft.sourceId : ''}
+                onChange={
+                  /** Change source. @param event Input event. @returns No value. */ (
+                    event,
+                  ) => setDraft({ ...draft, sourceId: event.target.value })
+                }
+              >
+                {activeSources.length > 0 && (
+                  <option value="">Chưa cài đặt</option>
+                )}
+                <SourceOptions
+                  state={ledger}
+                  sources={activeSources}
+                  showBalance={false}
+                />
+              </select>
+            </div>
           </Field>
           <Field label="Mục đích hoặc mục tiêu" id="schedule-target">
-            <select
-              id="schedule-target"
-              className="transaction-target"
-              required={!apiMode && draft.kind === 'expense'}
-              value={
-                draft.targetId ? `${draft.targetType}:${draft.targetId}` : ''
-              }
-              onChange={
-                /** Change expected target. @param event Input event. @returns No value. */ (
-                  event,
-                ) => {
-                  const [type, id] = event.target.value.split(':');
-                  setDraft({
-                    ...draft,
-                    targetType: (type || 'none') as Schedule['targetType'],
-                    targetId: id || undefined,
-                  });
-                }
-              }
-            >
-              <option value="">
-                {draft.kind === 'income'
-                  ? 'Không chọn mục đích thu'
-                  : 'Chọn mục đích hoặc mục tiêu'}
-              </option>
-              {showPausedTargetOption && (
-                <option value={`purpose:${draft.targetId}`} disabled>
-                  {pausedSelectedPurpose?.name ?? 'Ví mục đích'} (đang tạm
-                  ngưng)
-                </option>
-              )}
-              <TargetOptions
-                purposes={activeCompatiblePurposes}
-                goals={
-                  draft.kind === 'expense'
-                    ? ledger.goals.filter(
-                        /** Select active goals. @param item Goal. @returns Match flag. */ (
-                          item,
-                        ) => item.status === 'active',
-                      )
-                    : []
+            <div className="rc-picker">
+              <Icon
+                name={
+                  draft.targetType === 'goal'
+                    ? 'target'
+                    : purpose
+                      ? getWalletIconName(purpose)
+                      : 'layers'
                 }
               />
-            </select>
-          </Field>
-          <div className="schedule-recurrence-row">
-            <Field label="Ngày đến hạn đầu tiên" id="schedule-start">
-              <input
-                type="date"
-                id="schedule-start"
-                required
-                value={draft.startDate}
+              <select
+                id="schedule-target"
+                name="target"
+                className="transaction-target"
+                required={!apiMode && draft.kind === 'expense'}
+                value={
+                  draft.targetId ? `${draft.targetType}:${draft.targetId}` : ''
+                }
                 onChange={
-                  /** Change start. @param event Input event. @returns No value. */ (
+                  /** Change expected target. @param event Input event. @returns No value. */ (
                     event,
-                  ) => setDraft({ ...draft, startDate: event.target.value })
+                  ) => {
+                    const [type, id] = event.target.value.split(':');
+                    setDraft({
+                      ...draft,
+                      targetType: (type || 'none') as Schedule['targetType'],
+                      targetId: id || undefined,
+                    });
+                  }
                 }
-              />
-            </Field>
+              >
+                <option value="">
+                  {draft.kind === 'income'
+                    ? 'Không chọn mục đích thu'
+                    : 'Chọn mục đích hoặc mục tiêu'}
+                </option>
+                {showPausedTargetOption && (
+                  <option value={`purpose:${draft.targetId}`} disabled>
+                    {pausedSelectedPurpose?.name ?? 'Ví mục đích'} (đang tạm
+                    ngưng)
+                  </option>
+                )}
+                <TargetOptions
+                  purposes={activeCompatiblePurposes}
+                  goals={
+                    draft.kind === 'expense'
+                      ? ledger.goals.filter(
+                          /** Select active goals. @param item Goal. @returns Match flag. */ (
+                            item,
+                          ) => item.status === 'active',
+                        )
+                      : []
+                  }
+                />
+              </select>
+            </div>
+          </Field>
+
+          <Field label="Ngày đến hạn đầu tiên" id="schedule-start">
+            <input
+              type="date"
+              id="schedule-start"
+              required
+              value={draft.startDate}
+              onChange={
+                /** Change start. @param event Input event. @returns No value. */ (
+                  event,
+                ) => setDraft({ ...draft, startDate: event.target.value })
+              }
+            />
+          </Field>
+        </div>
+        <div className="rc-presets" role="group" aria-label="Tần suất">
+          {(['day', 'week', 'month', 'custom'] as const).map(
+            /** Render common recurrence intervals. @param unit Preset key. @returns Choice. */ (
+              unit,
+            ) => (
+              <button
+                key={unit}
+                type="button"
+                data-track-draft
+                aria-pressed={custom ? unit === 'custom' : draft.unit === unit}
+                onClick={
+                  /** Keep the current interval when switching to custom. @returns Nothing. */ () => {
+                    setCustom(unit === 'custom');
+                    if (unit !== 'custom')
+                      setDraft({ ...draft, unit, interval: 1 });
+                  }
+                }
+              >
+                {
+                  {
+                    day: 'Hằng ngày',
+                    week: 'Hằng tuần',
+                    month: 'Hằng tháng',
+                    custom: 'Tùy chỉnh',
+                  }[unit]
+                }
+              </button>
+            ),
+          )}
+        </div>
+        {custom && (
+          <div className="rc-custom">
             <Field label="Lặp mỗi" id="schedule-interval">
               <input
                 type="number"
@@ -273,7 +344,7 @@ export function ScheduleDialog({
               </select>
             </Field>
           </div>
-        </div>
+        )}
         <p className="caption">Không tự trừ tiền khi đến hạn.</p>
         {error && (
           <p role="alert" className="field-error">
