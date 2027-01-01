@@ -87,15 +87,21 @@ export function PlanningBudgetsTab({
     totalRemaining += b.remaining;
   }
   const search = query.trim().toLocaleLowerCase('vi');
-  const filteredRows = rows.filter(
-    /** Match wallet names without affecting the period totals. @param row Purpose and its budget. @returns Whether visible. */
-    ({ purpose, budget }) =>
-      purpose.name.toLocaleLowerCase('vi').includes(search) &&
-      (!status ||
-        (status === 'paused'
-          ? !purpose.active
-          : (budget.over > 0 ? 'over' : budget.status) === status)),
-  );
+  const showFilters = rows.length >= 5;
+  const filteredRows = !showFilters
+    ? rows
+    : rows.filter(
+        /** Match name and spending range without affecting totals. @param row Wallet and budget. @returns Whether visible. */
+        ({ purpose, budget }) => {
+          if (!purpose.name.toLocaleLowerCase('vi').includes(search))
+            return false;
+          if (!status) return true;
+          if (budget.over > 0) return status === 'over';
+          return status === 'near'
+            ? budget.status === 'near' || budget.status === 'exhausted'
+            : budget.status === status;
+        },
+      );
   const activeGoals = ledger.goals.filter(isActiveGoal);
 
   return (
@@ -175,36 +181,35 @@ export function PlanningBudgetsTab({
 
           {rows.length > 0 ? (
             <>
-              <div className="budget-filters">
-                <input
-                  type="search"
-                  aria-label="Tìm ví mục đích"
-                  placeholder="Tìm ví…"
-                  value={query}
-                  onChange={
-                    /** Update wallet name search. @param event Search input. @returns Nothing. */ (
-                      event,
-                    ) => setQuery(event.target.value)
-                  }
-                />
-                <select
-                  aria-label="Trạng thái ngân sách"
-                  value={status}
-                  onChange={
-                    /** Select a budget status. @param event Select change. @returns Nothing. */ (
-                      event,
-                    ) => setStatus(event.target.value)
-                  }
-                >
-                  <option value="">Trạng thái</option>
-                  <option value="unallocated">Chưa phân bổ</option>
-                  <option value="normal">Dưới 80%</option>
-                  <option value="near">Gần hết</option>
-                  <option value="exhausted">Đã dùng hết</option>
-                  <option value="over">Vượt ngân sách</option>
-                  <option value="paused">Tạm ngưng</option>
-                </select>
-              </div>
+              {showFilters && (
+                <div className="budget-filters">
+                  <input
+                    type="search"
+                    aria-label="Tìm ví mục đích"
+                    placeholder="Tìm ví…"
+                    value={query}
+                    onChange={
+                      /** Update wallet name search. @param event Search input. @returns Nothing. */ (
+                        event,
+                      ) => setQuery(event.target.value)
+                    }
+                  />
+                  <select
+                    aria-label="Trạng thái ngân sách"
+                    value={status}
+                    onChange={
+                      /** Select a budget status. @param event Select change. @returns Nothing. */ (
+                        event,
+                      ) => setStatus(event.target.value)
+                    }
+                  >
+                    <option value="">Tất cả</option>
+                    <option value="unallocated">Chưa phân bổ</option>
+                    <option value="near">Sắp hết</option>
+                    <option value="over">Vượt ngân sách</option>
+                  </select>
+                </div>
+              )}
               {filteredRows.length === 0 && (
                 <div className="panel-empty">
                   <p>Không tìm thấy ví phù hợp.</p>

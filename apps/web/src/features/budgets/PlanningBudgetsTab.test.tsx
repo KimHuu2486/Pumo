@@ -132,6 +132,7 @@ it(
       );
     }
     await renderBudget();
+    expect(host.querySelector('.budget-filters')).toBeNull();
     expect(host.querySelector('.plan-hero')?.textContent).toContain('760.000');
     expect(host.querySelector('.plan-row.exhausted')?.textContent).toContain(
       'Đã dùng hết',
@@ -142,7 +143,37 @@ it(
     expect(
       host.querySelector('.plan-row.unallocated [role="progressbar"]'),
     ).toBeNull();
+    const original = ledger.purposes;
+    const food = original.find(
+      /** Locate the funded purpose. @param wallet Purpose wallet. @returns Whether funded. */
+      (wallet) => wallet.id === 'purpose-food',
+    )!;
+    ledger.purposes = [food];
+    for (let i = 1; i < 5; i++) {
+      ledger.purposes.push({ ...food, id: 'extra-' + i, name: 'Extra ' + i });
+    }
+    await renderBudget();
+    const filter = host.querySelector<HTMLSelectElement>(
+      '.budget-filters select',
+    )!;
+    expect(filter.options).toHaveLength(4);
+    await act(
+      /** Select the combined near and exhausted range. @returns Nothing. */
+      () => {
+        filter.value = 'near';
+        filter.dispatchEvent(new Event('change', { bubbles: true }));
+      },
+    );
+    expect(host.querySelectorAll('.plan-row')).toHaveLength(1);
+    expect(host.querySelector('.plan-row.exhausted')).toBeTruthy();
+    allocation.amount = 950000;
+    await renderBudget();
+    expect(host.querySelector('.plan-row.near')).toBeTruthy();
     allocation.amount = 700000;
+    await renderBudget();
+    expect(host.querySelector('.plan-row')).toBeNull();
+    expect(host.querySelector('.budget-filters')).toBeTruthy();
+    ledger.purposes = original;
     await renderBudget();
     expect(host.querySelector('.plan-row.over')?.textContent).toContain(
       'Vượt ngân sách',
