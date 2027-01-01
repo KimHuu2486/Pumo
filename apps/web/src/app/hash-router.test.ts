@@ -1,5 +1,5 @@
 /** Purpose: Verify direct-link queries and internal-route allowlisting. Input: representative hashes. Output: route parsing assertions. */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   getRouteGroup,
   isRoute,
@@ -121,4 +121,28 @@ function routeGroupingAndTransitions(): void {
   ).toBe(false);
   expect(shouldSkipViewTransition('/wallets/sources', '/budgets')).toBe(false);
   expect(shouldSkipViewTransition('/budgets', '/reports')).toBe(false);
+}
+
+it(
+  'avoids WebKit snapshots only for navigation involving recurring screens',
+  checkWebKitRoutes,
+);
+/** Verify the fallback without disabling unrelated page animations. @returns Nothing. */
+function checkWebKitRoutes(): void {
+  const supports = vi.fn().mockReturnValue(true);
+  vi.stubGlobal('CSS', { supports });
+  try {
+    for (const path of ['/recurring', '/recurring/history']) {
+      expect(shouldSkipViewTransition('/wallets/transactions', path)).toBe(
+        true,
+      );
+      expect(shouldSkipViewTransition(path, '/overview')).toBe(true);
+    }
+    expect(supports).toHaveBeenCalledWith('-webkit-nbsp-mode', 'space');
+    expect(shouldSkipViewTransition('/overview', '/budgets')).toBe(false);
+    supports.mockReturnValue(false);
+    expect(shouldSkipViewTransition('/overview', '/recurring')).toBe(false);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 }

@@ -3,6 +3,7 @@ import { useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import {
   consumeSuppressViewTransition,
+  getRouteGroup,
   isSameRouteGroup,
   parseHash,
 } from './hash-router';
@@ -36,6 +37,14 @@ export function shouldSkipViewTransition(
   nextPath: string,
   query?: URLSearchParams,
 ): boolean {
+  // WebKit can crash while snapshotting the recurring list. Its proprietary
+  // CSS property distinguishes it from Chromium, which also reports AppleWebKit.
+  if (
+    (getRouteGroup(nextPath) === 'recurring' ||
+      getRouteGroup(previousPath) === 'recurring') &&
+    globalThis.CSS?.supports?.('-webkit-nbsp-mode', 'space')
+  )
+    return true;
   // A page snapshot paints above the native dialog while the two animations overlap.
   if (
     previousPath === '/notifications' ||
