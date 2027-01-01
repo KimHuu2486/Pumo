@@ -452,7 +452,7 @@ export function RecurringPage({
           },
         )}
         {!entries.length && (
-          <div className="phase2-empty">
+          <p className="rc-empty">
             {tab === 'history'
               ? 'Chưa có kỳ nào được xử lý.'
               : tab === 'schedules'
@@ -460,7 +460,7 @@ export function RecurringPage({
                 : filter === 'all'
                   ? 'Không có kỳ nào chờ xử lý.'
                   : 'Không có kỳ nào trong khoảng này.'}
-          </div>
+          </p>
         )}
       </div>
 

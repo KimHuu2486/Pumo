@@ -426,7 +426,8 @@ test(
       await toggle.click();
       await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     } else {
-      await expect(options).toBeVisible();
+      await row.hover();
+      await expect(options).toHaveCSS('opacity', '1');
       const icon = await row.locator('.plan-row-icon').boundingBox();
       const button = await options.boundingBox();
       expect(

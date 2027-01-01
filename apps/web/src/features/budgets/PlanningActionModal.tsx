@@ -514,6 +514,14 @@ export function PlanningActionModal({
       wide={mode === 'plan'}
     >
       <form className="phase2-form" onSubmit={save}>
+        {mode === 'goal-fund' && savingGoal && (
+          <div className="plan-fund-summary">
+            <strong>{savingGoal.name}</strong>
+            <span>
+              Số dư quỹ <b>{formatMoney(savingGoal.held)}</b>
+            </span>
+          </div>
+        )}
         {mode === 'goal-delete' && (
           <p>Mục tiêu sẽ ẩn khỏi danh sách, lịch sử giao dịch vẫn được giữ.</p>
         )}
@@ -834,9 +842,9 @@ export function PlanningActionModal({
             Số liệu chính thức được cập nhật khi xác nhận.
           </p>
         )}
-        {!editingGoal && previewError && (
-          <p className="caption">{previewError}</p>
-        )}
+        {!editingGoal &&
+          (mode !== 'goal-fund' || draft.amount.trim() !== '') &&
+          previewError && <p className="caption">{previewError}</p>}
         {error && (
           <p role="alert" className="error-banner">
             {error}
