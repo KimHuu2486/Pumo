@@ -32,7 +32,6 @@ import {
   type PumiDraftInput,
   type PumiResult,
 } from '../../app/domain/phase2-pumi';
-import pumiMascot from '../../assets/pumi-card.png';
 import { Icon } from '../../components/Button';
 import { PumiDraft } from './PumiDraft';
 import { PumiInsightStrip } from './PumiInsightStrip';
@@ -216,7 +215,10 @@ export function PumiConversation({
 
   useEffect(
     /** Follow new turns only while reader stays near the bottom. @returns Nothing. */ () => {
-      if (nearBottom.current && thread.current)
+      if (!turns.length) {
+        nearBottom.current = true;
+        if (thread.current) thread.current.scrollTop = 0;
+      } else if (nearBottom.current && thread.current)
         thread.current.scrollTop = thread.current.scrollHeight;
     },
     [turns],
@@ -701,13 +703,13 @@ export function PumiConversation({
         )}
         {!turns.length && (
           <div className="pumi-empty">
-            <img
-              className="pumi-empty-mascot"
-              src={pumiMascot}
-              alt=""
-              width={104}
-              height={126}
-            />
+            <span className="pumi-empty-mascot" aria-hidden="true">
+              <span className="pumi-art">
+                <span className="pumi-shadow" />
+                <span className="pumi-flight" />
+                <span className="pumi-star" />
+              </span>
+            </span>
             <h2>Bạn muốn kiểm tra điều gì?</h2>
 
             <div className="pumi-samples" aria-label="Câu mẫu">
