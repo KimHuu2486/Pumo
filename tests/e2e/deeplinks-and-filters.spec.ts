@@ -132,7 +132,10 @@ async function reportBreakdownDrilldownAndLegacyFilter({
 
   // 1. Record a goal-funded expense for Quỹ dự phòng (goal-reserve) in place on /goals
   await cardByHeading(page, 'Quỹ dự phòng')
-    .getByRole('button', { name: 'Chi từ mục tiêu', exact: true })
+    .locator('.goal-disclosure > summary')
+    .click();
+  await cardByHeading(page, 'Quỹ dự phòng')
+    .getByRole('button', { name: 'Ghi khoản chi', exact: true })
     .click();
   await expect(page).toHaveURL(/#\/goals/);
   await page.getByLabel('Số tiền', { exact: true }).fill('25000');

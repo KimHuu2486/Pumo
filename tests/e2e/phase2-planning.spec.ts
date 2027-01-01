@@ -384,10 +384,12 @@ test(
       .getByRole('button', { name: '+ Phân bổ ngân sách', exact: true })
       .click();
     const dialog = page.getByRole('dialog', { name: 'Phân bổ ngân sách' });
-    await dialog.getByText('Nhà ở & Hóa đơn', { exact: true }).click();
-    await expect(
-      dialog.getByRole('radio', { name: /Nhà ở & Hóa đơn/ }),
-    ).toBeChecked();
+    const recipient = dialog.getByLabel('Ví mục đích nhận');
+    await recipient.selectOption({ label: 'Nhà ở & Hóa đơn' });
+    await expect(recipient.locator('option:checked')).toHaveAttribute(
+      'data-amount',
+      /650.000/,
+    );
     await dialog.getByLabel('Số tiền bổ sung').fill('150000');
     await expect(dialog.locator('.allocation-impact')).toContainText('800.000');
     await expect(dialog.locator('.allocation-impact')).toContainText(
@@ -437,7 +439,7 @@ test(
     await expect(
       dialog.getByText('Nhà ở & Hóa đơn', { exact: true }),
     ).toBeVisible();
-    await expect(dialog.getByRole('radio')).toHaveCount(0);
+    await expect(dialog.getByLabel('Ví mục đích nhận')).toHaveCount(0);
     await expect(dialog.getByLabel('Số tiền bổ sung')).toBeFocused();
     await expect(dialog).not.toContainText('Ăn uống');
     await dialog.getByLabel('Số tiền bổ sung').fill('150000');

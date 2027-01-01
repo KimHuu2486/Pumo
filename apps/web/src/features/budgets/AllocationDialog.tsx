@@ -13,6 +13,7 @@ import type { FinancialSnapshot as PrototypeState } from '../../app/models/index
 import { useWorkspace } from '../../app/use-workspace';
 import { errorMessage } from '../../app/workspace-context';
 import { Field } from '../../components/FormField';
+import { TargetOptions } from '../../components/TargetOptions';
 import { Modal } from '../../components/Modal';
 
 interface FormProps {
@@ -136,7 +137,7 @@ export function AllocationDialog({
    * @param event Event dispatched by the current control.
    * @returns No value.
    */
-  function changePurpose(event: ChangeEvent<HTMLInputElement>): void {
+  function changePurpose(event: ChangeEvent<HTMLSelectElement>): void {
     setSelectedPurposeId(event.target.value);
     setError('');
     setFailure('');
@@ -207,7 +208,7 @@ export function AllocationDialog({
   }
 
   return (
-    <Modal title="Phân bổ ngân sách" onClose={cancel} wide={!fixedTarget}>
+    <Modal title="Phân bổ ngân sách" onClose={cancel}>
       <form className="allocation-form" noValidate onSubmit={submit}>
         {fixedTarget && purpose && (
           <div className="allocation-recipient">
@@ -227,35 +228,29 @@ export function AllocationDialog({
           <span>{formatBudgetPeriod(state.period)}</span>
         </div>
         {!fixedTarget && (
-          <fieldset className="allocation-wallets" id="allocation-purpose">
-            <legend>Ví mục đích nhận</legend>
-            <div>
-              {expensePurposes.map(
-                /** Show a selectable wallet with its current balance. @param item Expense wallet. @returns Radio tile. */ (
-                  item,
-                ) => (
-                  <label key={item.id}>
-                    <input
-                      type="radio"
-                      name="purpose"
-                      className="sr-only"
-                      value={item.id}
-                      checked={selectedPurposeId === item.id}
-                      onChange={changePurpose}
-                    />
-                    <span style={{ color: displayColor(item.color, theme) }}>
-                      <Icon name={getWalletIconName(item)} />
-                    </span>
-                    <strong>{item.name}</strong>
-                    <small>
-                      Còn {formatMoney(getBudget(state, item.id).remaining)}
-                    </small>
-                    {selectedPurposeId === item.id && <Icon name="check" />}
-                  </label>
-                ),
+          <Field label="Ví mục đích nhận" id="allocation-recipient">
+            <select
+              id="allocation-recipient"
+              name="purpose"
+              className="transaction-target"
+              value={selectedPurposeId}
+              onChange={changePurpose}
+              disabled={pending || !expensePurposes.length}
+            >
+              {!expensePurposes.length && (
+                <option value="">Chưa có ví mục đích chi</option>
               )}
-            </div>
-          </fieldset>
+              <TargetOptions
+                rawIds
+                purposes={expensePurposes}
+                amountLabel={
+                  /** Show the remaining budget. @param id Expense purpose ID. @returns Balance label. */ (
+                    id,
+                  ) => 'Còn ' + formatMoney(getBudget(state, id).remaining)
+                }
+              />
+            </select>
+          </Field>
         )}
         <Field label="Số tiền bổ sung" id="allocation-amount" error={error}>
           <div className="money-input--hero">

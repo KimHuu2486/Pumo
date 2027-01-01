@@ -74,6 +74,93 @@ describe(
     );
 
     it(
+      'keeps period net independent of filters and counts both sides of a transfer once',
+      /** Check signed totals and history labels. @returns Nothing. */ () => {
+        const ledger = createPhase2Ledger();
+        const first = ledger.allocations[0]!;
+        ledger.allocations = [
+          { ...first, kind: 'initial', amount: 500000 },
+          { ...first, id: 'out', kind: 'transfer', amount: -100000 },
+          {
+            ...first,
+            id: 'in',
+            purposeId: 'other',
+            kind: 'transfer',
+            amount: 100000,
+          },
+          { ...first, id: 'return', kind: 'reclaim', amount: -50000 },
+          { ...first, id: 'other-period', periodId: 'other', amount: 1000000 },
+        ];
+        act(
+          /** Show the history tab. @returns Nothing. */ () =>
+            root.render(
+              <PlanningWorkspace
+                ledger={ledger}
+                dispatch={vi.fn()}
+                section="history"
+              />,
+            ),
+        );
+        const total = host.querySelector('.allocation-total')!;
+        expect(total.textContent).toContain('450.000');
+        const filter = host.querySelector<HTMLSelectElement>(
+          'select[aria-label="Loại thao tác"]',
+        )!;
+        act(
+          /** Restrict results to transfer entries. @returns Nothing. */ () => {
+            filter.value = 'transfer';
+            filter.dispatchEvent(new Event('change', { bubbles: true }));
+          },
+        );
+        expect(
+          host.querySelectorAll('.allocation-record summary time'),
+        ).toHaveLength(2);
+        expect(
+          host.querySelector('.allocation-history')?.textContent,
+        ).toContain('Chuyển đi');
+        expect(
+          host.querySelector('.allocation-history')?.textContent,
+        ).toContain('Chuyển đến');
+        expect(total.textContent).toContain('450.000');
+      },
+    );
+    it(
+      'shows spending before expansion and hides the spend action for an empty goal',
+      /** Check visible goal totals and grouping. @returns Nothing. */ () => {
+        const ledger = createPhase2Ledger();
+        const goal = ledger.goals[0]!;
+        ledger.goals = [
+          { ...goal, held: 0, used: 150000 },
+          {
+            ...goal,
+            id: 'finished',
+            status: 'completed',
+            held: 0,
+            used: 250000,
+          },
+        ];
+        act(
+          /** Display goal rows. @returns Nothing. */ () =>
+            root.render(
+              <PlanningWorkspace
+                ledger={ledger}
+                dispatch={vi.fn()}
+                section="goals"
+              />,
+            ),
+        );
+        expect(
+          host.querySelector('.goal-disclosure summary .goal-spent')
+            ?.textContent,
+        ).toContain('150.000');
+        expect(host.querySelector('.savings-totals')?.textContent).toContain(
+          '400.000',
+        );
+        expect(host.querySelectorAll('.savings-group')).toHaveLength(2);
+        expect(host.textContent).not.toContain('Ghi khoản chi');
+      },
+    );
+    it(
       'shows just one create button inside the empty goals panel',
       /** Check the empty goals workspace. @returns No value. */ () => {
         mockApi.apiMode = false;
@@ -390,6 +477,21 @@ describe(
               <PlanningWorkspace ledger={ledger} dispatch={dispatch} />,
             ),
         );
+        expect(host.textContent).not.toContain('Đã cấp đầu kỳ');
+        ledger.allocations.push({
+          id: 'auto-example',
+          periodId: ledger.period.id,
+          purposeId: 'purpose-food',
+          amount: 50000,
+          kind: 'auto',
+          createdAt: ledger.demoNow,
+        });
+        act(
+          /** Refresh after a positive automatic grant. @returns Nothing. */ () =>
+            root.render(
+              <PlanningWorkspace ledger={ledger} dispatch={dispatch} />,
+            ),
+        );
         expect(host.textContent).toContain('Đã cấp đầu kỳ');
       },
     );
@@ -610,6 +712,10 @@ describe(
         );
         expect(host.textContent).toContain('1.650.000');
         expect(host.textContent).toContain('350.000');
+        expect(host.textContent).toContain('Về kỳ hiện tại');
+        expect(host.textContent).not.toContain('+ Phân bổ ngân sách');
+        expect(host.textContent).not.toContain('Thao tác kỳ');
+        expect(host.querySelector('.plan-goals')).toBeNull();
       },
     );
 
@@ -799,7 +905,7 @@ describe(
         );
         const delta = host.querySelector('.impact-delta-list')!;
         expect(delta.textContent?.replace(/\s+/g, ' ')).toContain(
-          `Tiền đang dành của mục tiêu500.000 ₫ → ${expected}`,
+          `Số dư quỹ500.000 ₫ → ${expected}`,
         );
         expect(delta.textContent).toContain('Chưa phân bổ');
         expect(delta.textContent?.replace(/\s+/g, ' ')).not.toContain(
