@@ -25,7 +25,9 @@
   font-weight: 600;
 }
 .plan-row-name h3,
-.plan-row-remaining,
+.plan-row-remaining {
+  overflow-wrap: anywhere;
+}
 .plan-row .plan-row-name .phase2-badge {
   font-size: 12px;
 }
