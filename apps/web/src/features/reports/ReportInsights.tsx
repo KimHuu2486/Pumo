@@ -1,4 +1,5 @@
 /** Purpose: Show spending patterns over the inclusive report range. */
+import { Icon } from '../../components/Button';
 import type { JSX } from 'react';
 import type { getReport } from '../../app/domain/prototype-selectors';
 import { formatMoney } from '../../app/domain/money';
@@ -31,8 +32,12 @@ export function ReportInsights({
     }
   const days = report.intervals.length;
   return (
-    <section className="card report-insights">
-      <h2>Phân tích chi tiêu</h2>
+    <details className="report-insights card phase2-card">
+      <summary>
+        <Icon name="bars" />
+        Phân tích chi tiêu
+        <Icon name="down" />
+      </summary>
       <dl>
         <div>
           <dt>Chi trung bình/ngày</dt>
@@ -100,6 +105,6 @@ export function ReportInsights({
           )}
         </div>
       )}
-    </section>
+    </details>
   );
 }

@@ -43,6 +43,7 @@ export function ReportsPage({
   query,
   phase2 = false,
 }: ReportsProps): JSX.Element {
+  const [composition, setComposition] = useState(false);
   const [rangeOpen, setRangeOpen] = useState(false);
   const defaults = getDefaultReportRange(state);
   let from = query.get('from') ?? defaults.from;
@@ -253,7 +254,33 @@ export function ReportsPage({
 
       {!unavailable && !loadingServer && !emptyPeriod && (
         <>
-          <div className="report-charts">
+          <div
+            className="report-views"
+            role="group"
+            aria-label="Biểu đồ báo cáo"
+          >
+            <button
+              type="button"
+              aria-pressed={!composition}
+              onClick={
+                /** Show cash flow on small screens. @returns Nothing. */ () =>
+                  setComposition(false)
+              }
+            >
+              Dòng tiền
+            </button>
+            <button
+              type="button"
+              aria-pressed={composition}
+              onClick={
+                /** Show expense distribution. @returns Nothing. */ () =>
+                  setComposition(true)
+              }
+            >
+              Cơ cấu chi
+            </button>
+          </div>
+          <div className="report-charts" data-composition={composition}>
             <CashflowChart
               key={'flow:' + from + to}
               report={report}

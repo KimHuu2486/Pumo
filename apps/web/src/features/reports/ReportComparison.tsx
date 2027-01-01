@@ -198,7 +198,6 @@ export function ReportComparison({
       : localPrevious
     : null;
 
-  const label = formatBudgetPeriod({ start: from, end: to });
   const other = range
     ? formatBudgetPeriod({ start: range.from, end: range.to })
     : '';
@@ -222,7 +221,13 @@ export function ReportComparison({
         /** Compare with the previous period on first expansion. @param event Native disclosure. @returns Nothing. */ (
           event,
         ) => {
-          if (event.currentTarget.open && !range && !error && draft.to < from)
+          if (
+            event.target === event.currentTarget &&
+            event.currentTarget.open &&
+            !range &&
+            !error &&
+            draft.to < from
+          )
             applyComparison();
         }
       }
@@ -321,56 +326,24 @@ export function ReportComparison({
             </p>
           ) : (
             <>
-              <div className="compare-brief">
-                {(['income', 'expense'] as const).map(
-                  /** Summarize the change without repeating totals. @param key Flow direction. @returns One signed amount. */ (
-                    key,
-                  ) => {
-                    const diff = current[key] - previous[key];
-                    return (
-                      <div key={key}>
-                        <span>
-                          {key === 'income' ? 'Thu' : 'Chi'}
-                          {diff === 0 ? '' : diff > 0 ? ' tăng' : ' giảm'}
-                        </span>
-                        <strong>
-                          {diff === 0
-                            ? 'Không đổi'
-                            : formatMoney(Math.abs(diff))}
-                        </strong>
-                      </div>
-                    );
-                  },
-                )}
-              </div>
-              <details className="compare-more" key={range.from + range.to}>
-                <summary>
-                  <span>Xem chi tiết</span>
-                  <span>Thu gọn</span>
-                  <Icon name="down" />
-                </summary>
-                <div className="compare-row compare-head">
-                  <span>Khoản</span>
-                  <span>{other}</span>
-                  <span>{label}</span>
-                  <span>Thay đổi</span>
+              <div className="compare-list" key={range.from + range.to}>
+                <div className="compare-totals">
+                  <CompareRow
+                    name="Tổng thu"
+                    now={current.income}
+                    prior={previous.income}
+                  />
+                  <CompareRow
+                    name="Tổng chi"
+                    now={current.expense}
+                    prior={previous.expense}
+                  />
                 </div>
-                <CompareRow
-                  name="Tổng thu"
-                  now={current.income}
-                  prior={previous.income}
-                  income
-                />
-                <CompareRow
-                  name="Tổng chi"
-                  now={current.expense}
-                  prior={previous.expense}
-                />
                 {changes.length > 0 && (
-                  <>
+                  <div className="compare-categories">
                     <h3>Chi theo nhóm</h3>
                     {changes.map(
-                      /** Display a category across both periods. @param row Group entry. @returns Comparison row. */ ([
+                      /** Render each expense movement. @param entry Group key and totals. @returns Inspectable category. */ ([
                         key,
                         item,
                       ]) => (
@@ -382,9 +355,9 @@ export function ReportComparison({
                         />
                       ),
                     )}
-                  </>
+                  </div>
                 )}
-              </details>
+              </div>
             </>
           )}
         </div>
@@ -392,46 +365,52 @@ export function ReportComparison({
     </details>
   );
 }
-/** Align both periods and indicate whether a change increased or reduced available money. @param props Category and amounts. @returns One row. */
+/** Compare one metric and reveal its underlying values on demand. @param props Label and period amounts. @returns One disclosure. */
 function CompareRow({
   name,
   now,
   prior,
-  income = false,
 }: {
   name: string;
   now: number;
   prior: number;
-  income?: boolean;
 }): JSX.Element {
   const diff = now - prior;
-  const magnitude = prior
+  const max = Math.max(now, prior, 1);
+  const percent = prior
     ? new Intl.NumberFormat('vi-VN', {
         style: 'percent',
         maximumFractionDigits: 1,
       }).format(Math.abs(diff) / prior)
     : '';
   return (
-    <div className="compare-row">
-      <strong>{name}</strong>
-      <span>{formatMoney(prior)}</span>
-      <b>{formatMoney(now)}</b>
-      <span
-        className="compare-change"
-        data-tone={!diff ? 'flat' : diff > 0 === income ? 'up' : 'down'}
-      >
-        {diff === 0 ? (
-          'Không đổi'
-        ) : (
-          <>
-            {diff > 0 ? '+' : '−'}
-            {formatMoney(Math.abs(diff))}{' '}
-            <small>
-              {magnitude ? (diff > 0 ? '↑ ' : '↓ ') + magnitude : 'Mới'}
-            </small>
-          </>
-        )}
-      </span>
-    </div>
+    <details className="compare-item">
+      <summary>
+        <span>{name}</span>
+        <b className="compare-change">
+          {diff === 0
+            ? 'Không đổi'
+            : (diff > 0 ? '+' : '−') + formatMoney(Math.abs(diff))}
+        </b>
+        <Icon name="down" />
+      </summary>
+      <div className="compare-pair">
+        <span>Kỳ đối chiếu</span>
+        <i>
+          <i style={{ width: (prior / max) * 100 + '%' }} />
+        </i>
+        <b>{formatMoney(prior)}</b>
+        <span>Kỳ đang xem</span>
+        <i>
+          <i style={{ width: (now / max) * 100 + '%' }} />
+        </i>
+        <b>{formatMoney(now)}</b>
+      </div>
+      {diff !== 0 && percent && (
+        <p>
+          {diff > 0 ? 'Tăng' : 'Giảm'} {percent}
+        </p>
+      )}
+    </details>
   );
 }

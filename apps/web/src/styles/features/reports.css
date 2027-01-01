@@ -36,14 +36,14 @@
 .report-summary .report-ratio :is(p, strong) {
   color: white;
 }
-.report-insights {
+.reports-page .report-insights {
   margin-bottom: var(--gap-section);
-  padding: clamp(16px, 1.7vw, 26px);
-  border-radius: var(--radius-dialog);
 }
-.report-insights h2 {
-  font-size: 17px;
-  margin: 0;
+.report-insights summary {
+  cursor: pointer;
+}
+.report-insights summary::-webkit-details-marker {
+  display: none;
 }
 .report-insights dl {
   display: grid;
@@ -532,5 +532,75 @@
     .report-charts:not(:has(.cashflow-data[open]))
     .composition-card {
     align-self: stretch;
+  }
+}
+
+.report-views {
+  display: none;
+}
+@media (max-width: 1279px) {
+  .report-views {
+    display: flex;
+    gap: 24px;
+    border-bottom: 1px solid var(--line);
+    margin: 0 0 14px;
+  }
+  .report-views button {
+    flex: 1;
+    background: transparent;
+    border: 0;
+    padding: 10px 0;
+    border-radius: 0;
+    border-bottom: 2px solid transparent;
+    color: var(--muted);
+    font-weight: 550;
+    cursor: pointer;
+  }
+  .report-views button[aria-pressed='true'] {
+    border-color: var(--brand);
+    color: var(--brand-text);
+  }
+  .reports-page .report-charts[data-composition='true'] .cashflow-panel,
+  .reports-page .report-charts[data-composition='false'] .composition-card,
+  .reports-page .report-charts :is(.composition-card, .report-flow-head) h2 {
+    display: none;
+  }
+  .reports-page .report-sources {
+    margin-top: 0;
+  }
+  .reports-page .report-flow-head .overview-switch {
+    width: 100%;
+    display: flex;
+  }
+  .reports-page .report-flow-head button {
+    flex: auto;
+  }
+}
+@media (max-width: 600px) {
+  .reports-page .balance-main {
+    text-align: center;
+  }
+  .reports-page .balance-main .money-hero-value {
+    justify-content: center;
+  }
+  .reports-page .balance-details {
+    text-align: center;
+  }
+  .reports-page .balance-details a {
+    min-height: 28px;
+  }
+  .reports-page .balance-details {
+    padding-top: 8px;
+  }
+  .reports-page .report-ratio {
+    text-align: center;
+    gap: 6px;
+  }
+  .reports-page .balance-summary {
+    gap: 10px;
+  }
+  .reports-page .page-actions-mobile .range-pill-button {
+    width: 100%;
+    justify-content: space-between;
   }
 }
