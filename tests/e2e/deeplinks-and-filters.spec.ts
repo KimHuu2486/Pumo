@@ -272,20 +272,21 @@ test(
   bookingPeriodChoices,
 );
 
-/** Verify the new report sections preserve the period and navigation history. @param context Browser fixture. @returns Completed flow. */
-async function reportSections({ page }: { page: Page }) {
+/** Verify old links open the summary without the automatic comparison detail. @param context Browser fixture. @returns Completed assertions. */
+async function reportSummaryOnly({ page }: { page: Page }) {
   await pinDemoClock(page);
   await login(page, '/reports');
-  const nav = page.locator('.report-nav');
-  await nav.getByText('Phân tích chi tiêu').click();
-  await expect(page.locator('.report-facts')).toBeVisible();
-  await expect(page.locator('.report-entry').first()).toBeVisible();
-  await nav.getByText('Xu hướng').click();
-  await page.getByRole('button', { name: '12 tháng', exact: true }).click();
-  await expect(page.locator('.trend-plot')).toBeVisible();
-  await page.locator('a.trend-row').first().click();
-  await expect(page.locator('.report-summary')).toBeVisible();
-  await page.goBack();
-  await expect(page.locator('.trend-plot')).toBeVisible();
+  for (const view of ['spending', 'trends']) {
+    await page.goto('./#/reports?from=2026-11-06&to=2026-11-10&view=' + view);
+    await expect(page.locator('.report-context strong')).toContainText(
+      '1.240.000',
+    );
+    await expect(page.locator('.report-context')).not.toContainText('So với');
+    await expect(page.locator('.report-nav')).toHaveCount(0);
+    await expect(page.locator('.report-context button')).toContainText(
+      'Hỏi Pumi',
+    );
+    await expect(page.locator('.phase2-comparison')).toBeVisible();
+  }
 }
-test('report analysis and monthly navigation', reportSections);
+test('report summary only for legacy report links', reportSummaryOnly);

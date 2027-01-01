@@ -14,8 +14,6 @@ import { Icon } from '../../components/Button';
 import { PageHeader } from '../../components/FeatureUI';
 import { BalanceSummary } from '../../components/BalanceSummary';
 import { usePumiPanel } from '../pumi/pumi-panel-context';
-import { SpendingAnalysis } from './SpendingAnalysis';
-import { ReportTrends } from './ReportTrends';
 import { retained } from './report-analysis';
 import { previousRange } from './report-metrics';
 import { formatMoney } from '../../app/domain/money';
@@ -53,10 +51,6 @@ export function ReportsPage({
 }: ReportsProps): JSX.Element {
   const [rangeOpen, setRangeOpen] = useState(false);
   const pumi = usePumiPanel();
-  const view = query.get('view');
-  const trends = view === 'trends';
-  const analysis = view === 'spending';
-  const summary = !trends && !analysis;
   const defaults = getDefaultReportRange(state);
   let from = query.get('from') ?? defaults.from;
   let to = query.get('to') ?? defaults.to;
@@ -100,7 +94,8 @@ export function ReportsPage({
   );
   const prior = previousRange(from, to);
   const previous =
-    !trends && !hitEntryCap && prior.to < from ? getReport(state, prior) : null;
+    !hitEntryCap && prior.to < from ? getReport(state, prior) : null;
+  const hasPrior = previous && (previous.income > 0 || previous.expense > 0);
   const difference = previous ? report.net - previous.net : 0;
   const share =
     report.income > 0
@@ -121,10 +116,7 @@ export function ReportsPage({
    * @returns No value.
    */
   function apply(start: string, end: string): void {
-    navigate(
-      '/reports',
-      new URLSearchParams({ from: start, to: end, ...(view ? { view } : {}) }),
-    );
+    navigate('/reports', new URLSearchParams({ from: start, to: end }));
     setRangeOpen(false);
   }
 
@@ -173,54 +165,20 @@ export function ReportsPage({
           >
             <Icon name="calendar" />
             <span>
-              {trends
-                ? 'Đến ' + formatDate(to)
-                : formatDate(from) + ' – ' + formatDate(to)}
+              {formatDate(from)} – {formatDate(to)}
             </span>
             <Icon name="down" />
           </button>
         }
       />
 
-      <nav aria-label="Chuyên mục báo cáo" className="report-nav">
-        {[
-          ['summary', 'Tổng hợp'],
-          ['spending', 'Phân tích chi tiêu'],
-          ['trends', 'Xu hướng'],
-        ].map(
-          /** Keep range across sections. @param pair Route and label. @returns Section anchor. */ ([
-            key,
-            label,
-          ]) => (
-            <a
-              key={key}
-              aria-current={
-                (key === 'summary' ? summary : view === key)
-                  ? 'page'
-                  : undefined
-              }
-              href={
-                '#/reports?from=' +
-                from +
-                '&to=' +
-                to +
-                (key === 'summary' ? '' : '&view=' + key)
-              }
-            >
-              {label}
-            </a>
-          ),
-        )}
-      </nav>
       {invalid && (
         <p role="alert" className="warning">
           {invalid}
         </p>
       )}
 
-      {trends ? (
-        <ReportTrends state={state} to={to} partial={hitEntryCap} />
-      ) : unavailable ? (
+      {unavailable ? (
         <div className="empty-notice" role="alert">
           <p>Chưa tải được số liệu đầy đủ của kỳ này.</p>
           <button type="button" className="secondary" onClick={retry}>
@@ -229,16 +187,6 @@ export function ReportsPage({
         </div>
       ) : loadingServer ? (
         <p role="status">Đang tải báo cáo…</p>
-      ) : analysis ? (
-        <SpendingAnalysis
-          previous={previous}
-          key={from + to}
-          report={report}
-          from={from}
-          to={to}
-          partial={hitEntryCap}
-          onSelect={selectBreakdown}
-        />
       ) : (
         <section className="report-summary" aria-label="Tổng thu chi trong kỳ">
           <BalanceSummary
@@ -269,32 +217,9 @@ export function ReportsPage({
               ) : undefined
             }
           />
-          {!emptyPeriod && (
+          {!emptyPeriod && (pumi || hasPrior) && (
             <div className="report-context">
-              {previous && (previous.income || previous.expense) ? (
-                <div>
-                  <strong>
-                    Thu − Chi{' '}
-                    {difference === 0
-                      ? 'không đổi'
-                      : (difference > 0 ? 'tăng ' : 'giảm ') +
-                        formatMoney(Math.abs(difference))}
-                  </strong>
-                  <small>
-                    So với {formatDate(prior.from)} – {formatDate(prior.to)} ·
-                    Thu {change(report.income - previous.income)}, chi{' '}
-                    {change(report.expense - previous.expense)}
-                  </small>
-                </div>
-              ) : (
-                <a
-                  href={
-                    '#/reports?from=' + from + '&to=' + to + '&view=spending'
-                  }
-                >
-                  Xem phân tích chi tiêu →
-                </a>
-              )}
+              {hasPrior && <strong>Thu − Chi {change(difference)}</strong>}
               {pumi && (
                 <button
                   type="button"
@@ -319,7 +244,7 @@ export function ReportsPage({
         </section>
       )}
 
-      {summary && !unavailable && !loadingServer && emptyPeriod && (
+      {!unavailable && !loadingServer && emptyPeriod && (
         <div className="empty-notice" role="status">
           <p>Không có giao dịch thu chi trong khoảng ngày này.</p>
           <button
@@ -335,14 +260,14 @@ export function ReportsPage({
         </div>
       )}
 
-      {summary && hitEntryCap && activeGroups && (
+      {hitEntryCap && activeGroups && (
         <p className="empty-notice" role="status">
           Biểu đồ dòng tiền chỉ gồm 5.000 giao dịch gần nhất. Tổng thu, tổng chi
           và cơ cấu theo mục đích dùng số liệu tổng hợp từ máy chủ.
         </p>
       )}
 
-      {summary && !unavailable && !loadingServer && !emptyPeriod && (
+      {!unavailable && !loadingServer && !emptyPeriod && (
         <div className="report-charts">
           <CashflowChart
             key={'flow:' + from + to}
@@ -357,7 +282,7 @@ export function ReportsPage({
         </div>
       )}
 
-      {summary && phase2 && !unavailable && !loadingServer && (
+      {phase2 && !unavailable && !loadingServer && (
         <ReportComparison
           key={from + to}
           state={state}
@@ -373,7 +298,6 @@ export function ReportsPage({
 
       {rangeOpen && (
         <ReportRangeDialog
-          cutoff={trends}
           from={from}
           to={to}
           maxDate={getLatestReportDate(state)}

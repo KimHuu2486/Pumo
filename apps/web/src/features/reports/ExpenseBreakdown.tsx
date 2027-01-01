@@ -1,5 +1,4 @@
 /** Purpose: Render proportional expense segments and drill-down links. Input: live report. Output: accessible composition chart. */
-import { resolveSlice } from './report-analysis';
 import { useState, type JSX, type MouseEvent } from 'react';
 import { formatMoney } from '../../app/domain/money';
 import { needsTexture, textureFlags } from '../../app/domain/palette';
@@ -12,6 +11,21 @@ export interface ExpenseBreakdownSlice {
 interface CompositionProps {
   report: Report;
   onSelect: (slice: ExpenseBreakdownSlice) => void;
+}
+/** Maps a breakdown entry to its explicit slice kind and target identifier.
+ * @param part Breakdown item from local or server report.
+ * @returns Explicit slice descriptor.
+ */
+function resolveSlice(
+  part: Report['breakdown'][number],
+): ExpenseBreakdownSlice {
+  if ('goalId' in part && part.goalId) {
+    return { kind: 'goal', id: part.goalId };
+  }
+  if (part.purposeId === 'pending') {
+    return { kind: 'unclassified' };
+  }
+  return { kind: 'purpose', id: part.purposeId };
 }
 /** Draw an expense ring with interactive purpose legend. @param props Report and drill-down callback. @returns Composition chart. */
 export function ExpenseBreakdown({

@@ -2,12 +2,11 @@
 import { useState } from 'react';
 import type { ChangeEvent, FormEvent, JSX } from 'react';
 import { validateRange } from '../../app/domain/prototype-selectors';
-import { startOfCalendarMonth, MIN_REPORT_DATE } from '../../app/domain/dates';
+import { MIN_REPORT_DATE } from '../../app/domain/dates';
 import { errorMessage } from '../../app/workspace-context';
 import { Field } from '../../components/FormField';
 import { Modal } from '../../components/Modal';
 interface RangeProps {
-  cutoff?: boolean;
   from: string;
   to: string;
   maxDate: string;
@@ -19,7 +18,6 @@ export function ReportRangeDialog({
   from,
   to,
   maxDate,
-  cutoff,
   onClose,
   onApply,
 }: RangeProps): JSX.Element {
@@ -27,12 +25,7 @@ export function ReportRangeDialog({
   const [error, setError] = useState('');
   /** Edit an unapplied date. @param event Date change. @returns No value. */
   function change(event: ChangeEvent<HTMLInputElement>): void {
-    if (cutoff && event.target.value)
-      setDraft({
-        from: startOfCalendarMonth(event.target.value),
-        to: event.target.value,
-      });
-    else setDraft({ ...draft, [event.target.name]: event.target.value });
+    setDraft({ ...draft, [event.target.name]: event.target.value });
     setError('');
   }
   /** Check a complete entered range on blur. @returns No value. */
@@ -57,28 +50,23 @@ export function ReportRangeDialog({
     }
   }
   return (
-    <Modal
-      title={cutoff ? 'Xem xu hướng đến ngày' : 'Khoảng ngày báo cáo'}
-      onClose={onClose}
-    >
+    <Modal title="Khoảng ngày báo cáo" onClose={onClose}>
       <form noValidate onSubmit={submit}>
-        <div className={cutoff ? undefined : 'form-grid'}>
-          {!cutoff && (
-            <Field label="Từ ngày" id="report-from">
-              <input
-                id="report-from"
-                type="date"
-                name="from"
-                value={draft.from}
-                onChange={change}
-                onBlur={blur}
-                max={maxDate}
-                min={MIN_REPORT_DATE}
-                aria-invalid={!!error}
-                aria-describedby={error ? 'range-error' : undefined}
-              />
-            </Field>
-          )}
+        <div className="form-grid">
+          <Field label="Từ ngày" id="report-from">
+            <input
+              id="report-from"
+              type="date"
+              name="from"
+              value={draft.from}
+              onChange={change}
+              onBlur={blur}
+              max={maxDate}
+              min={MIN_REPORT_DATE}
+              aria-invalid={!!error}
+              aria-describedby={error ? 'range-error' : undefined}
+            />
+          </Field>
           <Field label="Đến ngày" id="report-to">
             <input
               id="report-to"

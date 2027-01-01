@@ -42,6 +42,7 @@ import { shouldPlayIntro } from '../../app/platform/intro-once';
 import pumi from '../../assets/pumi-card.png';
 import { BudgetBar } from '../../components/BudgetBar';
 import { Icon } from '../../components/Button';
+import { usePageChrome } from '../../components/page-chrome-context';
 import { PageHeader } from '../../components/FeatureUI';
 import { FigureRow, KpiFigure, MoneyHero } from '../../components/MoneyHero';
 import { Modal } from '../../components/Modal';
@@ -237,18 +238,7 @@ export function OverviewPage({
       else income += group.totalVnd;
     }
   }
-  const priorDays =
-    1 + (parseCalendarDate(to) - parseCalendarDate(from)) / 86400000;
-  const priorFrom = addCalendarDays(from, -priorDays);
-  const priorTo = addCalendarDays(from, -1);
-  const priorExpense = useMemo(
-    /** Compare equal date spans only when ledger history is available. @returns Prior spending or zero when unavailable. */
-    () =>
-      hitEntryCap || priorFrom < MIN_REPORT_DATE
-        ? 0
-        : getReport(state, { from: priorFrom, to: priorTo }).expense,
-    [state, priorFrom, priorTo, hitEntryCap],
-  );
+  const chrome = usePageChrome();
   const [rangeOpen, setRangeOpen] = useState<'quick' | 'custom' | null>(null);
 
   const animatedAssets = useCountUp(summary.assets, {
@@ -474,6 +464,16 @@ export function OverviewPage({
         title="Tổng quan"
         actions={
           <>
+            {chrome?.enterMinimal && !chrome.isMobile && (
+              <button
+                type="button"
+                className="overview-minimal-toggle"
+                aria-label="Chuyển sang giao diện tối giản"
+                onClick={chrome.enterMinimal}
+              >
+                <Icon name="minimize" /> Tối giản
+              </button>
+            )}
             <button
               type="button"
               className="secondary range-pill-button"
@@ -540,17 +540,6 @@ export function OverviewPage({
                 tone={animatedNet > 0 ? 'pos' : animatedNet < 0 ? 'neg' : 'ink'}
               />
             </FigureRow>
-            {priorExpense > 0 && (
-              <p className="overview-compare">
-                Chi{' '}
-                {expense === priorExpense
-                  ? 'không đổi'
-                  : (expense > priorExpense ? 'tăng ' : 'giảm ') +
-                    formatMoney(Math.abs(expense - priorExpense))}{' '}
-                so với {formatDate(priorFrom)} – {formatDate(priorTo)}
-              </p>
-            )}
-
             <AllocationStrip
               accountId={accountId ?? (state.profile.email || 'default')}
               data={allocationData}
