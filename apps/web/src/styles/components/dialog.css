@@ -250,14 +250,6 @@ dialog.dialog .form-grid {
   grid-column: 1 / -1;
 }
 
-.schedule-recurrence-row {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: minmax(0, 1.25fr) 92px minmax(0, 1fr);
-  gap: 12px 12px;
-  align-items: start;
-}
-
 .phase2-impact-wrap {
   display: grid;
   gap: 12px;
@@ -455,8 +447,7 @@ dialog.dialog .form-grid {
 
   .form-grid,
   .phase2-fields,
-  .dialog-date-note-row,
-  .schedule-recurrence-row {
+  .dialog-date-note-row {
     grid-template-columns: minmax(0, 1fr);
   }
 }

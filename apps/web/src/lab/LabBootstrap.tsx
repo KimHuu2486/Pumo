@@ -15,12 +15,11 @@ import { LabApiView } from './LabApiView';
 import { LabDocsView } from './LabDocsView';
 import { LabTopbar, type LabView } from './LabTopbar';
 import { withActivity } from './activity';
-import { clearLabEvents } from './lab-store';
 import type { SandboxDrafts } from './sandbox-api';
-import { createTracingSandboxGateway } from './tracing-workspace-gateway';
+import { createLabSandboxGateway } from './lab-sandbox-gateway';
 import './lab.css';
 
-const LAB_GATEWAY = withActivity(createTracingSandboxGateway('lab:2026-11:'));
+const LAB_GATEWAY = withActivity(createLabSandboxGateway('lab:2026-11:'));
 const minApp = 400;
 const minReader = 320;
 const divider = 12;
@@ -95,7 +94,6 @@ function LabShell() {
     try {
       await reset('all');
       drafts.clear();
-      clearLabEvents();
       setGeneration(generation + 1);
     } finally {
       setResetting(false);

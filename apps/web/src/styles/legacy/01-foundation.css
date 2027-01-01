@@ -701,17 +701,6 @@ img {
 .budget-row:last-child {
   border-bottom: 0;
 }
-.budget-usage {
-  display: flex;
-  justify-content: space-between;
-  gap: 20px;
-  font-size: var(--text-size);
-  line-height: var(--text-leading);
-  margin-bottom: 4px;
-}
-.budget-usage > span {
-  color: var(--muted);
-}
 .budget-list + .caption {
   margin-top: 16px;
 }
@@ -767,14 +756,6 @@ img {
 }
 .transaction-row:hover {
   background: var(--surface-hover);
-}
-.transaction-money {
-  text-align: right;
-  white-space: nowrap;
-  font-weight: 500;
-}
-.transaction-money.income {
-  color: var(--money-positive);
 }
 .detail-amount {
   font-size: var(--money-size);
@@ -1332,10 +1313,6 @@ tbody tr {
     gap: 12px;
     padding: 20px 0;
   }
-  .budget-usage {
-    flex-direction: column;
-    gap: 6px;
-  }
   .history-toolbar {
     gap: 10px;
   }
@@ -1366,12 +1343,6 @@ tbody tr {
     grid-template-columns: 1fr 1fr;
     gap: 6px 10px;
     padding: 16px 0;
-  }
-  .transaction-money {
-    grid-column: 1/-1;
-    font-size: 16px;
-    line-height: 24px;
-    margin-top: 2px;
   }
   .overlay {
     padding: 16px;
@@ -1501,12 +1472,6 @@ tbody tr {
 .budget-row + .budget-row {
   margin-top: 10px;
 }
-.transaction-money.income {
-  color: var(--money-positive);
-}
-.transaction-money.expense {
-  color: var(--money-negative);
-}
 @media (min-width: 768px) and (max-width: 1279px) {
   .brand img,
   .brand .brand-logo {
@@ -1538,10 +1503,6 @@ tbody tr {
   }
   .budget-row + .budget-row {
     margin-top: 0;
-  }
-  .budget-usage {
-    font-size: 14px;
-    line-height: 22px;
   }
   .history-card {
     padding: 0 16px 16px;

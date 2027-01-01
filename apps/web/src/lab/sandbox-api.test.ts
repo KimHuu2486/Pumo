@@ -4,8 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { FinanceCommand } from '../app/domain/phase2-finance';
 import type { RecurringCommand } from '../app/domain/phase2-recurring';
 import { core, agent } from './api-catalog';
-import { clearLabEvents } from './lab-store';
-import { createTracingSandboxGateway } from './tracing-workspace-gateway';
+import { createLabSandboxGateway } from './lab-sandbox-gateway';
 import {
   exampleRequest,
   runSandbox,
@@ -19,7 +18,6 @@ beforeEach(
     vi.stubGlobal('fetch', vi.fn());
     localStorage.clear();
     sessionStorage.clear();
-    clearLabEvents();
   },
 );
 afterEach(
@@ -32,7 +30,7 @@ afterEach(
 
 /** Keep the workspace snapshot in sync like the provider. @returns Request helpers. */
 async function setup() {
-  const gateway = createTracingSandboxGateway('lab-try:');
+  const gateway = createLabSandboxGateway('lab-try:');
   let snapshot = await gateway.load();
   const drafts: SandboxDrafts = new Map();
   const stages: SandboxStage[] = [];

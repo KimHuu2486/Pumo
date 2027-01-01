@@ -296,8 +296,7 @@
 
 .icon-button,
 .header-round,
-.popover-more-button,
-.round-button {
+.popover-more-button {
   position: relative;
   display: inline-grid;
   place-items: center;
@@ -316,16 +315,14 @@
 
 .icon-button:hover:not(:disabled),
 .header-round:hover:not(:disabled),
-.popover-more-button:hover:not(:disabled),
-.round-button:hover:not(:disabled) {
+.popover-more-button:hover:not(:disabled) {
   background: var(--surface-2);
   color: var(--ink);
 }
 
 .icon-button:active:not(:disabled),
 .header-round:active:not(:disabled),
-.popover-more-button:active:not(:disabled),
-.round-button:active:not(:disabled) {
+.popover-more-button:active:not(:disabled) {
   transform: scale(0.94);
 }
 
@@ -504,30 +501,6 @@
   gap: 2px;
 }
 
-.segmented-control-indicator {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: var(--w, 0px);
-  height: var(--h, 34px);
-  border-radius: var(--radius-chip);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  transform: translate(var(--x, 0px), var(--y, 0px));
-  opacity: 0;
-  pointer-events: none;
-}
-
-.segmented-control-indicator[data-visible='true'] {
-  opacity: 1;
-}
-
-.segmented-control-indicator[data-ready='true'] {
-  transition:
-    transform 300ms var(--ease-spring),
-    width 300ms var(--ease-spring);
-}
-
 .segmented-control > button {
   position: relative;
   z-index: 1;
@@ -558,50 +531,6 @@
 
 /* Touch pointers keep a 44px tap area around smaller controls and menu rows without changing their size (Spec 13.2). */
 @media (pointer: coarse) {
-  :where(
-    .primary,
-    .button-primary,
-    .secondary,
-    .button-secondary,
-    .subtle-button,
-    .text-button,
-    .range-pill-button,
-    .header-quick-add,
-    .header-round,
-    .icon-button,
-    .popover-more-button,
-    .round-button,
-    .popover-action-item,
-    .sidebar nav a,
-    .phase2-tabs > a,
-    .phase2-tabs > button
-  ) {
-    position: relative;
-  }
-
-  :where(
-    .primary,
-    .button-primary,
-    .secondary,
-    .button-secondary,
-    .subtle-button,
-    .text-button,
-    .range-pill-button,
-    .header-quick-add,
-    .header-round,
-    .icon-button,
-    .popover-more-button,
-    .round-button,
-    .popover-action-item,
-    .sidebar nav a,
-    .phase2-tabs > a,
-    .phase2-tabs > button
-  )::before {
-    content: '';
-    position: absolute;
-    inset: min(0px, calc(50% - 22px));
-  }
-
   /* The scrolling tab bar clips overflow, so tabs grow their tap area upward inside 4px of bar padding. */
   .phase2-tabs.feature-tabs {
     margin-top: -4px;

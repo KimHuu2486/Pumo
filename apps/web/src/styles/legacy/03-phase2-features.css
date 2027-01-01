@@ -218,12 +218,6 @@
   text-align: center;
   color: var(--muted);
 }
-.goal-card-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 12px;
-}
 .goal-card .info-rows {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0 24px;
@@ -245,31 +239,6 @@
 }
 .legacy-goal .large-money {
   margin-top: 8px;
-}
-.recurring-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 24px;
-}
-.recurring-row > .phase2-actions {
-  margin-top: 0;
-}
-.recurring-row h2 {
-  margin-bottom: 6px;
-}
-.recurring-row-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  color: var(--muted);
-  margin-top: 8px;
-}
-.recurring-amount {
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--green);
-  white-space: nowrap;
 }
 
 .phase2-tabs > a,
@@ -695,18 +664,6 @@ dialog.camera-overlay::backdrop {
   .profile-heading > button {
     margin-left: 0;
   }
-  .recurring-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 12px;
-  }
-  .recurring-row > .phase2-actions {
-    grid-column: 1 / -1;
-    justify-content: flex-end;
-    margin-top: 0;
-  }
-  .recurring-amount {
-    font-size: 18px;
-  }
   .goal-card .info-rows {
     grid-template-columns: 1fr;
   }
@@ -763,12 +720,6 @@ dialog.camera-overlay::backdrop {
 }
 .wallet-customization-preview {
   display: grid;
-  gap: 8px;
-}
-.wallet-status {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   gap: 8px;
 }
 .transaction-balance-preview {

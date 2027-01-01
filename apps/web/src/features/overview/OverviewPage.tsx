@@ -1,5 +1,5 @@
 /** Purpose: Render the redesigned financial overview centered on total assets, allocation strip, cashflow, budgets, recent transactions and Pumi quick-ask. */
-import { MetaDivider } from '../../components/MetaDivider';
+import { RecentTransactionRow } from './RecentTransactionRow';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { CSSProperties, JSX } from 'react';
 import {
@@ -27,10 +27,7 @@ import {
   getSummary,
   validateRange,
 } from '../../app/domain/prototype-selectors';
-import {
-  getTransferDirections,
-  transferLegLabel,
-} from '../../app/domain/transfer-display';
+import { getTransferDirections } from '../../app/domain/transfer-display';
 import { getWalletIconName } from '../../app/domain/wallet-appearance';
 import { navigate } from '../../app/hash-router';
 import type {
@@ -762,137 +759,25 @@ export function OverviewPage({
                           /** Render one recent transaction row. @param tx Transaction record. @returns Interactive transaction list row. */ (
                             tx,
                           ) => {
-                            const purpose = purposeMap.get(tx.purposeId);
-                            const iconName = tx.internal
-                              ? 'swap'
-                              : purpose
-                                ? getWalletIconName(purpose)
-                                : tx.type === 'income'
-                                  ? 'income'
-                                  : 'expense';
-                            const color = tx.internal
-                              ? 'var(--ink-3)'
-                              : tx.type === 'income'
-                                ? 'var(--pos)'
-                                : purpose
-                                  ? displayColor(purpose.color, activeTheme)
-                                  : 'var(--brand)';
-                            const sourceLabel =
-                              sourceNames.get(tx.sourceId) ?? '';
-                            const subLabel = tx.internal
-                              ? (transferDirections.get(tx.transferId ?? '') ??
-                                sourceLabel)
-                              : [purpose?.name, sourceLabel]
-                                  .filter(Boolean)
-                                  .join(', ');
-                            const metadata =
-                              !tx.internal && purpose?.name && sourceLabel ? (
-                                <>
-                                  {purpose.name}
-                                  <MetaDivider />
-                                  {sourceLabel}
-                                </>
-                              ) : (
-                                subLabel
-                              );
-                            const pending = isActivePendingTransaction(
-                              state,
-                              tx,
-                            );
-                            const subtitle = (subLabel || pending) && (
-                              <small>
-                                {metadata}
-                                {pending && subLabel && <MetaDivider />}
-                                {pending && 'Chờ phân loại'}
-                              </small>
-                            );
-                            const label =
-                              !tx.internal &&
-                              tx.type === 'expense' &&
-                              /^MOMO-CASHIN-/i.test(tx.note ?? '')
-                                ? 'Nạp tiền MoMo'
-                                : !tx.internal &&
-                                    tx.type === 'income' &&
-                                    /chuyen tien\s+[a-z0-9]+\/\d+$/i.test(
-                                      tx.note ?? '',
-                                    )
-                                  ? 'Nhận chuyển khoản'
-                                  : tx.note ||
-                                    (tx.internal
-                                      ? transferLegLabel(tx.type)
-                                      : 'Giao dịch');
-                            const signedAmount = `${tx.type === 'income' ? '+' : '−'}${formatMoney(tx.amount)}`;
                             return (
                               <li key={tx.id}>
-                                {onOpenTransaction ? (
-                                  <button
-                                    type="button"
-                                    className={`recent-tx-row${newIds.has(tx.id) ? ' is-new' : ''}`}
-                                    aria-label={
-                                      tx.internal
-                                        ? [label, subLabel, signedAmount]
-                                            .filter(Boolean)
-                                            .join(', ')
-                                        : undefined
-                                    }
-                                    onClick={
-                                      /** Open transaction modal in place without leaving Overview. @returns No value. */ () =>
-                                        onOpenTransaction(tx.id)
-                                    }
-                                  >
-                                    <span
-                                      className="overview-tx-icon"
-                                      style={{ '--c': color } as CSSProperties}
-                                    >
-                                      <Icon name={iconName} />
-                                    </span>
-                                    <span className="overview-tx-meta">
-                                      <strong title={tx.note || undefined}>
-                                        {label}
-                                      </strong>
-                                      {subtitle}
-                                    </span>
-                                    <strong
-                                      className={`overview-tx-amount${tx.type === 'income' && !tx.internal ? ' income' : ''}`}
-                                    >
-                                      {signedAmount}
-                                    </strong>
-                                  </button>
-                                ) : (
-                                  <a
-                                    className={`recent-tx-row${newIds.has(tx.id) ? ' is-new' : ''}`}
-                                    aria-label={
-                                      tx.internal
-                                        ? [label, subLabel, signedAmount]
-                                            .filter(Boolean)
-                                            .join(', ')
-                                        : undefined
-                                    }
-                                    href={
-                                      isActivePendingTransaction(state, tx)
-                                        ? `#/wallets/pending?transactionId=${tx.id}`
-                                        : `#/wallets/manage?transactionId=${tx.id}`
-                                    }
-                                  >
-                                    <span
-                                      className="overview-tx-icon"
-                                      style={{ '--c': color } as CSSProperties}
-                                    >
-                                      <Icon name={iconName} />
-                                    </span>
-                                    <span className="overview-tx-meta">
-                                      <strong title={tx.note || undefined}>
-                                        {label}
-                                      </strong>
-                                      {subtitle}
-                                    </span>
-                                    <strong
-                                      className={`overview-tx-amount${tx.type === 'income' && !tx.internal ? ' income' : ''}`}
-                                    >
-                                      {signedAmount}
-                                    </strong>
-                                  </a>
-                                )}
+                                <RecentTransactionRow
+                                  tx={tx}
+                                  purpose={purposeMap.get(tx.purposeId)}
+                                  sourceLabel={
+                                    sourceNames.get(tx.sourceId) ?? ''
+                                  }
+                                  direction={transferDirections.get(
+                                    tx.transferId ?? '',
+                                  )}
+                                  activeTheme={activeTheme}
+                                  pending={isActivePendingTransaction(
+                                    state,
+                                    tx,
+                                  )}
+                                  isNew={newIds.has(tx.id)}
+                                  onOpenTransaction={onOpenTransaction}
+                                />
                               </li>
                             );
                           },
