@@ -301,6 +301,10 @@ export function RecurringPage({
                 : undefined;
             const day = period ? displayDate(period) : '';
             const heading = period && tab === 'pending' ? group(day) : '';
+            const groupId = heading
+              ? 'rc-group-' +
+                (day < today ? 'late' : day === today ? 'today' : 'upcoming')
+              : undefined;
             const open = expanded === item.id;
             const wallet =
               sourceNames.get(actual?.sourceId || item.sourceId) ||
@@ -326,10 +330,17 @@ export function RecurringPage({
                   ? 'Đã bỏ qua'
                   : '';
             return (
-              <article key={item.id} className="rc-entry">
+              <article
+                key={item.id}
+                className="rc-entry"
+                aria-describedby={groupId}
+              >
                 {heading &&
                   (!index || group(rows[index - 1]!.dueDate) !== heading) && (
-                    <h3 className={'rc-group' + (day < today ? ' late' : '')}>
+                    <h3
+                      id={groupId}
+                      className={'rc-group' + (day < today ? ' late' : '')}
+                    >
                       {heading}
                     </h3>
                   )}

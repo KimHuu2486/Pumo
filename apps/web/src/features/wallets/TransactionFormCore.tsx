@@ -13,6 +13,7 @@ import { Icon } from '../../components/Button';
 import { useActiveTheme } from '../../hooks/useActiveTheme';
 import { displayColor } from '../../app/domain/palette';
 import {
+  getLedgerBudget,
   getLedgerReport,
   getLedgerSummary,
 } from '../../app/domain/phase2-selectors';
@@ -282,9 +283,27 @@ export function TransactionFormCore({
   const targetGoalId = draft.target.startsWith('goal:')
     ? draft.target.slice(5)
     : '';
+  const bookingPeriod = ledger
+    ? ledger.periods.find(
+        /** Match the draft date to its inclusive budget period. @param period Candidate. @returns Whether it covers the date. */
+        (period) => period.start <= draft.date && draft.date <= period.end,
+      )
+    : draft.date >= state.period.start && draft.date <= state.period.end
+      ? state.period
+      : undefined;
+  /** Resolve a budget only when the selected date has a known period.
+   * @param id Purpose identifier.
+   * @returns Budget for that period, if available.
+   */
+  function bookingBudget(id: string) {
+    if (!bookingPeriod) return undefined;
+    return ledger
+      ? getLedgerBudget(ledger, id, bookingPeriod.id)
+      : getBudget(state, id);
+  }
   const budget =
     isDialog && activeKind === 'expense' && targetPurposeId
-      ? getBudget(state, targetPurposeId)
+      ? bookingBudget(targetPurposeId)
       : null;
   const selectedGoal =
     activeKind === 'expense' && targetGoalId && ledger
@@ -560,16 +579,17 @@ export function TransactionFormCore({
       return item ? 'Đang dành ' + formatMoney(item.held) : undefined;
     }
     if (activeKind === 'income') {
-      if (!ledger || ledger.hitEntryCap) return undefined;
+      if (!ledger || !bookingPeriod || ledger.hitEntryCap) return undefined;
       const report = getLedgerReport(ledger, {
-        from: ledger.period.start,
-        to: ledger.period.end,
+        from: bookingPeriod.start,
+        to: bookingPeriod.end,
         purposeId: id,
         type: 'income',
       });
       return 'Đã thu ' + formatMoney(report.income);
     }
-    const current = getBudget(state, id);
+    const current = bookingBudget(id);
+    if (!current) return undefined;
     if (current.over > 0) return 'Vượt ' + formatMoney(current.over);
     return current.limit
       ? 'Còn ' + formatMoney(current.remaining)

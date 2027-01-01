@@ -137,6 +137,7 @@ export function ScheduleDialog({
                   key={nextKind}
                   type="button"
                   value={nextKind}
+                  data-track-draft
                   aria-pressed={draft.kind === nextKind}
                   onClick={
                     /** Reset incompatible targets on change. @returns Nothing. */ () => {
@@ -283,6 +284,7 @@ export function ScheduleDialog({
               <button
                 key={unit}
                 type="button"
+                data-track-draft
                 aria-pressed={custom ? unit === 'custom' : draft.unit === unit}
                 onClick={
                   /** Keep the current interval when switching to custom. @returns Nothing. */ () => {

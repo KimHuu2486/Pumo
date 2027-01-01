@@ -5,9 +5,5 @@ import type { JSX } from 'react';
  * @returns Inline metadata separator.
  */
 export function MetaDivider(): JSX.Element {
-  return (
-    <i className="meta-divider" aria-hidden="true">
-      {' '}
-    </i>
-  );
+  return <i className="meta-divider"> </i>;
 }

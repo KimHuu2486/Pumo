@@ -96,9 +96,9 @@ test.describe(
         await expect(page.getByRole('dialog')).toHaveCount(0);
 
         const parkingDueRow = page
-          .locator('article.recurring-row')
+          .locator('article.rc-entry')
           .filter({ hasText: 'Thuê chỗ đậu xe' });
-        await expect(parkingDueRow).toContainText('Hôm nay');
+        await expect(parkingDueRow).toHaveAccessibleDescription('Hôm nay');
         await expect(parkingDueRow).toContainText('31/01/2026');
         await expect(parkingDueRow).toContainText('300.000 ₫');
 
@@ -133,22 +133,25 @@ test.describe(
 
         await expect(
           page
-            .locator('article.recurring-row')
+            .locator('article.rc-entry')
             .filter({ hasText: 'Thuê chỗ đậu xe' })
             .filter({ hasText: '31/01/2026' }),
-        ).toContainText('Quá hạn');
+        ).toHaveAccessibleDescription('Quá hạn');
         await expect(
           page
-            .locator('article.recurring-row')
+            .locator('article.rc-entry')
             .filter({ hasText: 'Thuê chỗ đậu xe' })
             .filter({ hasText: '28/02/2026' }),
-        ).toContainText('Sắp đến hạn');
+        ).toHaveAccessibleDescription('Sắp tới');
 
         // TC-088: Editing schedule updates only future pending occurrence (28/02 -> 350.000 ₫) while preserving overdue 31/01 at 300.000 ₫
         await page.getByRole('tab', { name: /^Danh sách lịch/ }).click();
         const scheduleCard = page
-          .locator('article.recurring-row')
+          .locator('article.rc-entry')
           .filter({ hasText: 'Thuê chỗ đậu xe' });
+        await scheduleCard
+          .getByRole('button', { name: 'Tùy chọn lịch Thuê chỗ đậu xe' })
+          .click();
         await scheduleCard.getByRole('button', { name: 'Sửa lịch' }).click();
         await page.getByLabel('Số tiền dự kiến').fill('350000');
         await page.getByRole('button', { name: 'Lưu lịch' }).click();
@@ -157,13 +160,13 @@ test.describe(
         await page.getByRole('tab', { name: /^Chờ xử lý/ }).click();
         await expect(
           page
-            .locator('article.recurring-row')
+            .locator('article.rc-entry')
             .filter({ hasText: 'Thuê chỗ đậu xe' })
             .filter({ hasText: '31/01/2026' }),
         ).toContainText('300.000 ₫');
         await expect(
           page
-            .locator('article.recurring-row')
+            .locator('article.rc-entry')
             .filter({ hasText: 'Thuê chỗ đậu xe' })
             .filter({ hasText: '28/02/2026' }),
         ).toContainText('350.000 ₫');
@@ -179,13 +182,13 @@ test.describe(
         await page.getByRole('tab', { name: /^Chờ xử lý/ }).click();
         await expect(
           page
-            .locator('article.recurring-row')
+            .locator('article.rc-entry')
             .filter({ hasText: 'Thuê chỗ đậu xe' })
             .filter({ hasText: '28/02/2026' }),
         ).toHaveCount(0);
         await expect(
           page
-            .locator('article.recurring-row')
+            .locator('article.rc-entry')
             .filter({ hasText: 'Thuê chỗ đậu xe' })
             .filter({ hasText: '31/01/2026' }),
         ).toHaveCount(1);
@@ -195,12 +198,12 @@ test.describe(
           .getByRole('button', { name: 'Tùy chọn lịch Thuê chỗ đậu xe' })
           .click();
         await page.getByRole('button', { name: 'Tiếp tục lặp' }).click();
-        await expect(scheduleCard).toContainText('Đang lặp');
+        await expect(scheduleCard).toContainText('Kỳ tới');
 
         await page.getByRole('tab', { name: /^Chờ xử lý/ }).click();
         await expect(
           page
-            .locator('article.recurring-row')
+            .locator('article.rc-entry')
             .filter({ hasText: 'Thuê chỗ đậu xe' })
             .filter({ hasText: '28/02/2026' }),
         ).toHaveCount(1);
@@ -218,20 +221,20 @@ test.describe(
         await expect(page.getByRole('dialog')).toHaveCount(0);
         await expect(
           page
-            .locator('article.recurring-row')
+            .locator('article.rc-entry')
             .filter({ hasText: 'Thuê chỗ đậu xe' }),
         ).toHaveCount(0);
 
         await page.getByRole('tab', { name: /^Chờ xử lý/ }).click();
         await expect(
           page
-            .locator('article.recurring-row')
+            .locator('article.rc-entry')
             .filter({ hasText: 'Thuê chỗ đậu xe' })
             .filter({ hasText: '28/02/2026' }),
         ).toHaveCount(0);
         await expect(
           page
-            .locator('article.recurring-row')
+            .locator('article.rc-entry')
             .filter({ hasText: 'Thuê chỗ đậu xe' })
             .filter({ hasText: '31/01/2026' }),
         ).toHaveCount(1);
@@ -284,12 +287,12 @@ test.describe(
           .click();
         await expect(
           page
-            .locator('article.recurring-row')
+            .locator('article.rc-entry')
             .filter({ hasText: 'Tiền mạng Internet' }),
         ).toBeVisible();
         await expect(
           page
-            .locator('article.recurring-row')
+            .locator('article.rc-entry')
             .filter({ hasText: 'Đóng quỹ dự phòng tháng' }),
         ).toHaveCount(0);
 
@@ -298,12 +301,12 @@ test.describe(
           .click();
         await expect(
           page
-            .locator('article.recurring-row')
+            .locator('article.rc-entry')
             .filter({ hasText: 'Đóng quỹ dự phòng tháng' }),
         ).toBeVisible();
         await expect(
           page
-            .locator('article.recurring-row')
+            .locator('article.rc-entry')
             .filter({ hasText: 'Phí gửi xe tháng' }),
         ).toHaveCount(0);
 
@@ -312,12 +315,12 @@ test.describe(
           .click();
         await expect(
           page
-            .locator('article.recurring-row')
+            .locator('article.rc-entry')
             .filter({ hasText: 'Phí gửi xe tháng' }),
         ).toBeVisible();
         await expect(
           page
-            .locator('article.recurring-row')
+            .locator('article.rc-entry')
             .filter({ hasText: 'Tiền mạng Internet' }),
         ).toHaveCount(0);
 
@@ -352,7 +355,7 @@ test.describe(
           .getByRole('button', { name: 'Tất cả', exact: true })
           .click();
         const parkingCard = page
-          .locator('article.recurring-row')
+          .locator('article.rc-entry')
           .filter({ hasText: 'Phí gửi xe tháng' });
         await parkingCard.getByRole('button', { name: 'Xử lý kỳ' }).click();
         await page
@@ -393,13 +396,13 @@ test.describe(
           .click();
         await expect(
           page
-            .locator('article.recurring-row')
+            .locator('article.rc-entry')
             .filter({ hasText: 'Tiền mạng Internet' }),
-        ).toContainText('Đã hoàn thành');
+        ).toContainText('Đã ghi');
         const historyParking = page
-          .locator('article.recurring-row')
+          .locator('article.rc-entry')
           .filter({ hasText: 'Phí gửi xe tháng' });
-        await expect(historyParking).toContainText('Đã hoàn thành');
+        await expect(historyParking).toContainText('Đã ghi');
         await historyParking.getByRole('button', { name: 'Chi tiết' }).click();
         await expect(page.getByRole('dialog')).toContainText('140.000 ₫');
         await expect(page.getByRole('dialog')).toContainText(
@@ -454,7 +457,7 @@ test.describe(
         // TC-094: Reconcile "Tiền mạng Internet" (expected 220.000 ₫) with unclassified bank movement "Thanh toán siêu thị POS" (120.000 ₫)
         await page.goto('#/recurring');
         const internetCard = page
-          .locator('article.recurring-row')
+          .locator('article.rc-entry')
           .filter({ hasText: 'Tiền mạng Internet' });
         await internetCard.getByRole('button', { name: 'Xử lý kỳ' }).click();
 
@@ -625,7 +628,7 @@ test.describe(
           .getByRole('tab', { name: 'Lịch sử kỳ', exact: true })
           .click();
         await page
-          .locator('article.recurring-row')
+          .locator('article.rc-entry')
           .filter({ hasText: 'Tiền mạng Internet' })
           .getByRole('button', { name: 'Chi tiết' })
           .click();
@@ -659,9 +662,9 @@ test.describe(
         await page.reload();
         await page.getByRole('tab', { name: /^Chờ xử lý/ }).click();
         const reopenedInternet = page
-          .locator('article.recurring-row')
+          .locator('article.rc-entry')
           .filter({ hasText: 'Tiền mạng Internet' });
-        await expect(reopenedInternet).toContainText('Chưa cài đặt ví');
+        await expect(reopenedInternet).toContainText('Chưa gán ví');
         await reopenedInternet
           .getByRole('button', { name: 'Xử lý kỳ' })
           .click();
@@ -683,7 +686,7 @@ test.describe(
         });
         await page.reload();
         const goalOccCard = page
-          .locator('article.recurring-row')
+          .locator('article.rc-entry')
           .filter({ hasText: 'Đóng quỹ dự phòng tháng' });
         await goalOccCard.getByRole('button', { name: 'Xử lý kỳ' }).click();
         const goalSelect = page.getByLabel('Giao dịch thực tế', {
@@ -731,7 +734,7 @@ test.describe(
 
         // TC-099 & TC-100: Skip today's "Mua báo sáng" occurrence -> marks skipped, resolves reminder, keeps future daily occurrences & active schedule intact
         const todayPaperCard = page
-          .locator('article.recurring-row')
+          .locator('article.rc-entry')
           .filter({ hasText: 'Mua báo sáng' })
           .filter({ hasText: '23/11/2026' });
         await todayPaperCard.getByRole('button', { name: 'Xử lý kỳ' }).click();
@@ -741,7 +744,7 @@ test.describe(
 
         await expect(
           page
-            .locator('article.recurring-row')
+            .locator('article.rc-entry')
             .filter({ hasText: 'Mua báo sáng' })
             .filter({ hasText: '24/11/2026' }),
         ).toBeVisible();
@@ -750,7 +753,7 @@ test.describe(
           .click();
         await expect(
           page
-            .locator('article.recurring-row')
+            .locator('article.rc-entry')
             .filter({ hasText: 'Mua báo sáng' })
             .filter({ hasText: '23/11/2026' }),
         ).toContainText('Đã bỏ qua');
