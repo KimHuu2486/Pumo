@@ -171,8 +171,7 @@ export function PlanningBudgetsTab({
                       ? { tone: 'bad', label: 'Vượt ngân sách' }
                       : budgetChip(budget.spent, budget.limit, viewedPace);
 
-                  const collapsible =
-                    current && purpose.active && budget.limit > 0;
+                  const editable = current && purpose.active;
                   const open = expanded === purpose.id;
                   const isFocused = purpose.id === initialPurposeId;
                   const color = displayColor(purpose.color, activeTheme);
@@ -181,11 +180,12 @@ export function PlanningBudgetsTab({
                       ref={isFocused ? focusedPurposeRef : undefined}
                       className={`budget-row plan-row ${budget.status}${budget.over || budget.remaining >= 10000000 ? ' is-large-amount' : ''}${isFocused ? ' is-focused-target' : ''}`}
                       key={purpose.id}
+                      style={{ '--wallet-color': color } as CSSProperties}
                       data-disclosure={
-                        collapsible ? (open ? 'open' : 'closed') : undefined
+                        editable ? (open ? 'open' : 'closed') : undefined
                       }
                     >
-                      {collapsible && (
+                      {editable && (
                         <button
                           type="button"
                           className="plan-disclosure"
@@ -199,10 +199,7 @@ export function PlanningBudgetsTab({
                           <Icon name="down" />
                         </button>
                       )}
-                      <div
-                        className="plan-row-icon"
-                        style={{ '--wallet-color': color } as CSSProperties}
-                      >
+                      <div className="plan-row-icon">
                         <Icon name={getWalletIconName(purpose)} />
                       </div>
                       <div className="plan-row-name">
@@ -255,21 +252,32 @@ export function PlanningBudgetsTab({
                         )}
                       </div>
                       <div className="plan-row-right">
-                        {(budget.limit > 0 || budget.over > 0) && (
-                          <strong
-                            className={`plan-row-remaining${budget.over ? ' negative' : ''}`}
-                          >
-                            {budget.over
-                              ? `Vượt ${formatMoney(budget.over)}`
-                              : formatMoney(budget.remaining)}
-                          </strong>
-                        )}
-                        {budget.limit > 0 && !budget.over && (
-                          <span className="plan-row-sub">còn lại</span>
-                        )}
-                        {current && purpose.active && (
+                        <div className="plan-row-balance">
+                          {(budget.limit > 0 || budget.over > 0) && (
+                            <strong
+                              className={`plan-row-remaining${budget.over ? ' negative' : ''}`}
+                            >
+                              {budget.over
+                                ? `Vượt ${formatMoney(budget.over)}`
+                                : formatMoney(budget.remaining)}
+                            </strong>
+                          )}
+                          {budget.limit > 0 && !budget.over && (
+                            <span className="plan-row-sub">còn lại</span>
+                          )}
+                        </div>
+                        {editable && (
                           <div className="plan-row-actions">
                             <ActionPopover
+                              triggerClassName="plan-menu-trigger"
+                              triggerContent={
+                                <>
+                                  <Icon name="plus" />
+                                  <span className="sr-only">
+                                    Tùy chọn ngân sách {purpose.name}
+                                  </span>
+                                </>
+                              }
                               label={`Tùy chọn ngân sách ${purpose.name}`}
                             >
                               {
@@ -357,7 +365,11 @@ export function PlanningBudgetsTab({
                   ) => {
                     const color = displayColor(goal.color, activeTheme);
                     return (
-                      <div className="plan-goal-item" key={goal.id}>
+                      <div
+                        className="plan-goal-item"
+                        key={goal.id}
+                        style={{ '--wallet-color': color } as CSSProperties}
+                      >
                         <ProgressRing
                           value={goal.held + goal.used}
                           max={goal.target}
@@ -368,26 +380,34 @@ export function PlanningBudgetsTab({
                           <strong>{goal.name}</strong>
                           <span className="plan-goal-amounts">
                             {formatMoney(goal.held + goal.used)}{' '}
-                            <span>trên {formatMoney(goal.target)}</span>
-                          </span>
-                          {goal.used > 0 && (
-                            <span className="plan-goal-breakdown">
-                              Số dư quỹ {formatMoney(goal.held)}
-                              <MetaDivider />
-                              Đã chi {formatMoney(goal.used)}
+                            <span className="muted">
+                              trên {formatMoney(goal.target)}
                             </span>
-                          )}
-                          <button
-                            type="button"
-                            className="secondary compact-button"
-                            onClick={
-                              /** Open funding modal for this goal. @returns Nothing. */ () =>
-                                onOpenMode('goal-fund', goal.id)
-                            }
-                          >
-                            + Bổ sung tiền
-                          </button>
+                          </span>
+                          <span className="plan-goal-breakdown">
+                            Số dư quỹ <b>{formatMoney(goal.held)}</b>
+                            {goal.used > 0 && (
+                              <>
+                                <MetaDivider />
+                                Đã chi {formatMoney(goal.used)}
+                              </>
+                            )}
+                          </span>
                         </div>
+                        <button
+                          type="button"
+                          className="plan-fund-trigger"
+                          aria-label={`Bổ sung tiền cho ${goal.name}`}
+                          title="Bổ sung tiền"
+                          onClick={
+                            /** Open funding for the selected goal. @returns Nothing. */ () =>
+                              onOpenMode('goal-fund', goal.id)
+                          }
+                        >
+                          <span className="plan-fund-icon">
+                            <Icon name="plus" />
+                          </span>
+                        </button>
                       </div>
                     );
                   },

@@ -1834,6 +1834,10 @@
   background: var(--surface-2);
   color: var(--ink-2);
 }
+.wallet-entry-icon[data-kind='expense'][data-purpose] {
+  background: color-mix(in srgb, var(--wallet-color) 14%, transparent);
+  color: var(--wallet-color);
+}
 .wallet-entry-icon[data-kind='income'] {
   background: var(--brand-soft);
   color: var(--brand-text);

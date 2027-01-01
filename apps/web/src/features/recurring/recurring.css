@@ -25,12 +25,22 @@
   color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
+.rc-empty {
+  margin: 0;
+  padding: 28px 0;
+  text-align: center;
+  color: var(--ink-2);
+  font-size: 14px;
+}
 .rc-list {
   --rc-inset: 12px;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 16px;
   padding: 0 20px;
+}
+.rc-list:has(> .rc-empty) {
+  border: 1px dashed var(--line-strong);
 }
 .rc-entry + .rc-entry {
   border-top: 1px solid var(--line);
