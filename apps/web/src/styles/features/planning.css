@@ -169,14 +169,6 @@
   width: 44px;
   height: 44px;
   align-self: center;
-  border-radius: var(--radius-control);
-  background: color-mix(in srgb, var(--c, var(--brand)) 14%, var(--surface));
-  color: var(--c, var(--brand));
-}
-
-.plan-row-icon .icon {
-  width: 20px;
-  height: 20px;
 }
 
 .plan-row-name {
@@ -239,8 +231,8 @@
 
 .plan-row-actions {
   display: flex;
-  align-items: center;
-  gap: 6px;
+  align-items: stretch;
+  justify-self: end;
 }
 
 /* ---------- Goal rings sidebar ---------- */
@@ -403,7 +395,6 @@
   }
   .plan-row-actions {
     grid-area: actions;
-    gap: 2px;
   }
   .plan-row:has(.plan-row-remaining) {
     grid-template-columns: 32px minmax(0, 1fr) auto auto;
@@ -527,7 +518,7 @@
   }
   .plan-row[data-disclosure='open'] .plan-row-name .chip {
     grid-column: 1 / -1;
-    margin-right: 148px;
+    margin-right: 48px;
   }
   .plan-row[data-disclosure] .plan-row-actions {
     margin-top: 10px;
@@ -559,28 +550,10 @@
 .plan-grid.plan-grid--readonly {
   grid-template-columns: minmax(0, 1fr);
 }
-.budget-filters {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-.budget-filters input {
-  border: 1px solid var(--border-input);
-  border-radius: 10px;
-  background: var(--surface);
-  color: var(--ink);
-  padding: 0 12px;
-}
 .goal-mobile-target {
   display: none;
 }
 
-.budget-filters :is(input, select) {
-  min-width: 0;
-  width: 100%;
-  font-size: 14px;
-}
 .savings-totals,
 .allocation-total {
   display: flex;
@@ -661,14 +634,6 @@
   }
   .savings-totals > div:first-child dd {
     font-size: 22px;
-  }
-  .budget-filters {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 46%);
-  }
-  .budget-filters :is(input, select) {
-    font-size: 13px;
-    padding-left: 9px;
-    text-overflow: ellipsis;
   }
   .phase2-workspace--history .history-filters {
     display: grid;

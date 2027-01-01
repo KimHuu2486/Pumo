@@ -413,8 +413,8 @@ test(
     const row = page
       .locator('.budget-row')
       .filter({ hasText: 'Nhà ở & Hóa đơn' });
-    const allocate = row.getByRole('button', {
-      name: '+ Phân bổ',
+    const options = row.getByRole('button', {
+      name: 'Tùy chọn ngân sách Nhà ở & Hóa đơn',
       exact: true,
     });
     const toggle = row.getByRole('button', {
@@ -422,18 +422,27 @@ test(
     });
     await expect(row).toBeVisible();
     if (await toggle.isVisible()) {
-      await expect(allocate).toBeHidden();
+      await expect(options).toBeHidden();
       await toggle.click();
       await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     } else {
-      await expect(allocate).toBeVisible();
+      await expect(options).toBeVisible();
       const icon = await row.locator('.plan-row-icon').boundingBox();
-      const button = await allocate.boundingBox();
+      const button = await options.boundingBox();
       expect(
         Math.abs(icon!.y + icon!.height / 2 - button!.y - button!.height / 2),
       ).toBeLessThan(3);
     }
-    await expect(allocate).toBeVisible();
+    await expect(options).toBeVisible();
+    const allocate = row.getByRole('button', { name: 'Phân bổ', exact: true });
+    await expect(allocate).toBeHidden();
+    await options.click();
+    await expect(
+      row.getByRole('button', { name: 'Chuyển ngân sách' }),
+    ).toBeVisible();
+    await expect(
+      row.getByRole('button', { name: 'Thu hồi ngân sách' }),
+    ).toBeVisible();
     await allocate.click();
     const dialog = page.getByRole('dialog', { name: 'Phân bổ ngân sách' });
     await expect(

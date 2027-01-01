@@ -1684,18 +1684,18 @@
   margin: 5px 0 0;
 }
 
-.wallet-summary-line .wallet-icon-pill {
+:is(.wallet-summary-line .wallet-icon-pill, .plan-row-icon) {
   border-radius: 50%;
   background: color-mix(in srgb, var(--wallet-color) 78%, #14271f);
   color: white;
 }
-.wallet-summary-line .wallet-icon-pill .icon {
+:is(.wallet-summary-line .wallet-icon-pill, .plan-row-icon) .icon {
   width: 22px;
   height: 22px;
   stroke-width: 1.8;
 }
 @media (max-width: 767px) {
-  .wallet-summary-line .wallet-icon-pill .icon {
+  :is(.wallet-summary-line .wallet-icon-pill, .plan-row-icon) .icon {
     width: 19px;
     height: 19px;
   }

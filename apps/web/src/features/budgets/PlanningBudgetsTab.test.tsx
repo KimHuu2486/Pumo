@@ -153,26 +153,16 @@ it(
       ledger.purposes.push({ ...food, id: 'extra-' + i, name: 'Extra ' + i });
     }
     await renderBudget();
-    const filter = host.querySelector<HTMLSelectElement>(
-      '.budget-filters select',
-    )!;
-    expect(filter.options).toHaveLength(4);
-    await act(
-      /** Select the combined near and exhausted range. @returns Nothing. */
-      () => {
-        filter.value = 'near';
-        filter.dispatchEvent(new Event('change', { bubbles: true }));
-      },
-    );
-    expect(host.querySelectorAll('.plan-row')).toHaveLength(1);
+    expect(host.querySelector('.budget-filters')).toBeNull();
+    expect(host.querySelectorAll('.plan-row')).toHaveLength(5);
     expect(host.querySelector('.plan-row.exhausted')).toBeTruthy();
     allocation.amount = 950000;
     await renderBudget();
     expect(host.querySelector('.plan-row.near')).toBeTruthy();
     allocation.amount = 700000;
     await renderBudget();
-    expect(host.querySelector('.plan-row')).toBeNull();
-    expect(host.querySelector('.budget-filters')).toBeTruthy();
+    expect(host.querySelectorAll('.plan-row')).toHaveLength(5);
+    expect(host.querySelector('.plan-row.over')).toBeTruthy();
     ledger.purposes = original;
     await renderBudget();
     expect(host.querySelector('.plan-row.over')?.textContent).toContain(
