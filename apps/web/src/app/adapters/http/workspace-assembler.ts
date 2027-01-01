@@ -316,6 +316,11 @@ export async function loadAssembledLedger(
 
   if (planResult.plan) {
     state.budgetPlan = planResult.plan;
+    if (
+      planResult.currentPlan &&
+      planResult.plan.effectiveFrom > planResult.currentPlan.effectiveFrom
+    )
+      state.currentBudgetPlan = planResult.currentPlan;
   }
 
   state.allocations = periodBundles.flatMap(
@@ -410,11 +415,12 @@ export async function loadAssembledLedger(
     }),
   );
 
+  const applicablePlan = state.currentBudgetPlan ?? state.budgetPlan;
   const fallbackPeriod =
-    state.budgetPlan && state.budgetPlan.effectiveFrom <= today
+    applicablePlan && applicablePlan.effectiveFrom <= today
       ? buildAnchoredFallbackPeriod(
           state.period,
-          state.budgetPlan,
+          applicablePlan,
           periods,
           today,
         )

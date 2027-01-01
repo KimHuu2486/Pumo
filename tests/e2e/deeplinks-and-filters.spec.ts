@@ -9,26 +9,14 @@ import {
   pinDemoClock,
 } from './prototype-helpers';
 
-/** Verify Overview receipt CTA opens floating Pumi in receipt upload mode without leaving Overview, and direct URL deep-link still works. @param context Browser fixture. @returns Verified receipt shortcut and deep-link. */
+/** Verify direct receipt upload links still open the file picker view. @param context Browser fixture. @returns Verified deep-link. */
 async function receiptDeepLink({ page }: { page: Page }): Promise<void> {
   await login(page, '/overview');
-  await page.getByRole('button', { name: 'Quét hóa đơn' }).click();
-  await expect(page).toHaveURL(/#\/overview/);
-  const panel = page.getByRole('dialog', { name: 'Pumi', exact: true });
-  await expect(panel).toBeVisible();
-  await expect(panel.getByLabel('Chọn ảnh hóa đơn')).toBeAttached();
-  await expect(
-    panel.getByRole('button', { name: 'Chọn ảnh', exact: true }),
-  ).toBeVisible();
-
   await page.goto('./#/pumi?action=receipt');
   await expect(page).toHaveURL(/#\/pumi\?action=receipt$/);
   await expect(page.getByLabel('Chọn ảnh hóa đơn')).toBeAttached();
 }
-test(
-  'Overview receipt shortcut opens Pumi in receipt upload mode',
-  receiptDeepLink,
-);
+test('Direct receipt link opens Pumi in receipt upload mode', receiptDeepLink);
 
 /** Verify budget and source deep-links highlight the requested card. @param context Browser fixture. @returns Verified focused target styling. */
 async function entityFocusDeepLinks({ page }: { page: Page }): Promise<void> {

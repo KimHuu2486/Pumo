@@ -4,7 +4,10 @@ import type { JSX } from 'react';
 import { apiMode } from '../../app/data/api-client';
 import { formatMoney } from '../../app/domain/money';
 import type { FinanceCommand } from '../../app/domain/phase2-finance';
-import { getLedgerSummary } from '../../app/domain/phase2-selectors';
+import {
+  getLedgerSummary,
+  isVisibleGoal,
+} from '../../app/domain/phase2-selectors';
 import type { LedgerState } from '../../app/models/index';
 import { preferredScrollBehavior } from '../../app/platform/ui-preferences';
 import { ActionPopover } from '../../components/ActionPopover';
@@ -141,11 +144,44 @@ export function PlanningWorkspace({
       ) => period.id === selectedPeriodId,
     ) ?? ledger.period;
   const periodId = viewedPeriod.id;
+  const plan =
+    ledger.budgetPlan && ledger.budgetPlan.effectiveFrom <= viewedPeriod.start
+      ? ledger.budgetPlan
+      : ledger.currentBudgetPlan;
+  const hasAutomaticAllocation =
+    plan &&
+    plan.effectiveFrom <= viewedPeriod.start &&
+    plan.items.some(
+      /** Match eligible automatic targets in the selected period. @param item Plan rule. @returns Whether it can receive an allocation. */ (
+        item,
+      ) => {
+        if (!item.auto || item.amount <= 0) return false;
+        return item.targetType === 'purpose'
+          ? ledger.purposes.some(
+              /** Check the wallet is still active. @param wallet Purpose wallet. @returns Match flag. */ (
+                wallet,
+              ) =>
+                wallet.id === item.targetId &&
+                wallet.active &&
+                wallet.status === 'active',
+            )
+          : ledger.goals.some(
+              /** Check the goal still needs funding. @param goal Savings goal. @returns Match flag. */ (
+                goal,
+              ) =>
+                goal.id === item.targetId &&
+                isActiveGoal(goal) &&
+                goal.target > goal.held + goal.used,
+            );
+      },
+    );
   const viewedPeriodStatus = viewedPeriod.closed
     ? { label: 'Kỳ đã đóng', tone: 'phase2-badge--closed' }
     : viewedPeriod.processed === true
       ? { label: 'Đã cấp đầu kỳ', tone: '' }
-      : { label: 'Chờ xử lý đầu kỳ', tone: 'phase2-badge--today' };
+      : hasAutomaticAllocation
+        ? { label: 'Chờ xử lý đầu kỳ', tone: 'phase2-badge--today' }
+        : null;
   const viewedLedger = useViewedPeriodLedger(
     ledger,
     viewedPeriod,
@@ -272,7 +308,7 @@ export function PlanningWorkspace({
                 + Phân bổ ngân sách
               </button>
             </>
-          ) : section === 'goals' ? (
+          ) : section === 'goals' && ledger.goals.some(isVisibleGoal) ? (
             <button
               type="button"
               className="primary"

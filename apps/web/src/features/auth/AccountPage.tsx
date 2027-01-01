@@ -4,6 +4,7 @@ import type { FormEvent, JSX } from 'react';
 import {
   type ApiActiveSessionDto,
   fetchActiveSessions,
+  requestEmailLink,
   fetchZaloConfig,
   fetchTelegramConfig,
   startZaloOAuth,
@@ -27,11 +28,13 @@ import type {
 } from '../../app/domain/phase2-accounts';
 import { useWorkspace } from '../../app/use-workspace';
 import { PageHeader, InfoRows, Actions } from '../../components/FeatureUI';
+import { SvgIcon } from '../../components/icons';
 import { Avatar } from '../../components/Avatar';
 import { Field } from '../../components/FormField';
 import { PasswordInput } from '../../components/PasswordInput';
 import { Modal } from '../../components/Modal';
 import { syntheticEmailProvider } from './account-email';
+import { GoogleLoginButton } from './GoogleLoginButton';
 import { AvatarDialog } from './AvatarDialog';
 
 interface AccountPageProps {
@@ -109,6 +112,58 @@ export function AccountPage({
 }: AccountPageProps): JSX.Element {
   const { token, state, clearSession } = useWorkspace();
   const provider = syntheticEmailProvider(account.email);
+  const [linkDialog, setLinkDialog] = useState<'email' | 'google' | null>(null);
+  const [emailDraft, setEmailDraft] = useState('');
+  const [sent, setSent] = useState(false);
+  /** Leave verification and discard the form. @returns Nothing. */
+  function closeLink(): void {
+    if (busy.current) return;
+    setSent(false);
+    setEmailDraft('');
+    setLinkDialog(null);
+    setError('');
+  }
+  /** Request or confirm a code for this account. @param event Form submission. @returns Completion. */
+  async function verifyEmail(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    if (busy.current) return;
+    if (sent) {
+      const data = new FormData(event.currentTarget);
+      const newPassword = String(data.get('password') ?? '');
+      if (newPassword !== data.get('confirmation')) {
+        setError('Mật khẩu nhập lại chưa khớp.');
+        return;
+      }
+      const result = await run({
+        type: 'account.linkEmail',
+        email: emailDraft,
+        code: String(data.get('code')),
+        newPassword: newPassword || undefined,
+      });
+      if (result?.account && !result.error) closeLink();
+      return;
+    }
+    busy.current = true;
+    setPending(true);
+    setError('');
+    try {
+      await requestEmailLink(token, emailDraft.trim());
+      setSent(true);
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 401)
+        await clearSession(token);
+      else
+        setError(cause instanceof Error ? cause.message : 'Chưa gửi được mã.');
+    } finally {
+      busy.current = false;
+      setPending(false);
+    }
+  }
+  /** Submit a Google credential without replacing the current session. @param credential Google ID token. @returns Completion. */
+  async function linkGoogle(credential: string): Promise<void> {
+    const result = await run({ type: 'account.linkGoogle', credential });
+    if (result?.account && !result.error) closeLink();
+  }
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState({
     name: account.name,
@@ -134,7 +189,12 @@ export function AccountPage({
   const [telegramBusy, setTelegramBusy] = useState(false);
   const busy = useRef(false);
   const dispatchRef = useRef(dispatch);
-  dispatchRef.current = dispatch;
+  useEffect(
+    /** Keep OAuth completion dispatch current. @returns Nothing. */ () => {
+      dispatchRef.current = dispatch;
+    },
+    [dispatch],
+  );
 
   const loadSessions = useCallback(
     /** Loads active sessions owned by the current account when running in API mode.
@@ -576,7 +636,7 @@ export function AccountPage({
   return (
     <section className="page phase2-page account-page">
       <PageHeader title="Tài khoản" />
-      {error && (
+      {error && !linkDialog && (
         <p className="error-banner" role="alert">
           {error}
         </p>
@@ -642,12 +702,17 @@ export function AccountPage({
                     setAvatarOpen(true)
                 }
               >
-                <Avatar account={account} size={96} />
+                <Avatar account={account} size={64} />
               </button>
               <div>
                 <h2>{account.name}</h2>
-              </div>{' '}
+                <span className="muted">
+                  {provider ? `Đăng nhập qua ${provider}` : account.email}
+                </span>
+              </div>
               <button
+                aria-label="Chỉnh sửa hồ sơ"
+                title="Chỉnh sửa hồ sơ"
                 className="secondary"
                 onClick={
                   /** Open draft. @returns No value. */ () => {
@@ -656,17 +721,11 @@ export function AccountPage({
                   }
                 }
               >
-                Chỉnh sửa hồ sơ
+                <SvgIcon name="pencil" />
               </button>
             </div>
             <InfoRows
               items={[
-                {
-                  label: 'Email',
-                  value: provider
-                    ? `Chưa gắn email (${provider})`
-                    : account.email,
-                },
                 ...(!apiMode
                   ? [{ label: 'Điện thoại', value: account.phone || 'Chưa có' }]
                   : []),
@@ -677,141 +736,168 @@ export function AccountPage({
           </>
         )}
       </div>
-      <div className="phase2-card">
-        <h2>Bảo mật tài khoản</h2>
-        <InfoRows
-          items={[
-            {
-              label: 'Phương thức đăng nhập',
-              value: formatLoginMethods(
-                Boolean(apiMode ? account.hasPassword : account.password),
-                Boolean(account.google),
-                Boolean(account.zalo),
-                Boolean(account.telegram),
-              ),
-            },
-            {
-              label: 'Trạng thái mật khẩu',
-              value: (apiMode ? account.hasPassword : account.password)
-                ? 'Đã thiết lập'
-                : 'Chưa thiết lập',
-            },
-          ]}
-        />
-        <Actions className="security-actions">
-          {(apiMode ? account.hasPassword : account.password) ? (
-            <button
-              className="secondary"
-              onClick={
-                /** Open password dialog. @returns No value. */ () => {
-                  setError('');
-                  setPasswordOpen(true);
-                }
+      {apiMode && provider && account.role === 'user' && (
+        <div className="phase2-card account-recovery">
+          <div>
+            <h2>Thêm email khôi phục</h2>
+            <p>
+              Nếu mất quyền truy cập {provider}, bạn có thể dùng email để lấy
+              lại tài khoản.
+            </p>
+          </div>
+          <button
+            className="secondary"
+            disabled={pending}
+            onClick={
+              /** Start verification. @returns Nothing. */ () => {
+                setError('');
+                setLinkDialog('email');
               }
-            >
-              Đổi mật khẩu
-            </button>
-          ) : provider ? (
-            <p>Tài khoản tạo qua {provider} chưa gắn email.</p>
-          ) : (
-            <>
-              <p>Tài khoản Google chưa có mật khẩu.</p>
-              <button className="secondary" onClick={onRecover}>
-                Đặt mật khẩu qua OTP
-              </button>
-            </>
-          )}
-          {account.role === 'user' &&
-            (account.zalo ? (
-              <button
-                type="button"
-                className="secondary"
-                disabled={
-                  pending ||
-                  zaloBusy ||
-                  (!account.google &&
-                    !account.telegram &&
-                    !(apiMode ? account.hasPassword : account.password))
-                }
-                title={
-                  !account.google &&
-                  !account.telegram &&
-                  !(apiMode ? account.hasPassword : account.password)
-                    ? 'Cần thiết lập mật khẩu hoặc liên kết Google/Telegram trước khi hủy liên kết Zalo.'
-                    : undefined
-                }
-                onClick={
-                  /** Unlinks Zalo from this account. @returns No value. */ () => {
-                    void handleUnlinkZalo();
-                  }
-                }
-              >
-                Hủy liên kết Zalo
-              </button>
-            ) : (
-              zaloEnabled && (
-                <button
-                  type="button"
-                  className="secondary"
-                  disabled={pending || zaloBusy}
-                  onClick={
-                    /** Starts Zalo linking flow. @returns No value. */ () => {
-                      void handleLinkZalo();
-                    }
-                  }
-                >
-                  {zaloBusy ? 'Đang mở Zalo…' : 'Liên kết Zalo'}
-                </button>
-              )
-            ))}
-          {account.role === 'user' &&
-            (account.telegram ? (
-              <button
-                type="button"
-                className="secondary"
-                disabled={
-                  pending ||
-                  telegramBusy ||
-                  (!account.google &&
-                    !account.zalo &&
-                    !(apiMode ? account.hasPassword : account.password))
-                }
-                title={
-                  !account.google &&
-                  !account.zalo &&
-                  !(apiMode ? account.hasPassword : account.password)
-                    ? 'Cần thiết lập mật khẩu hoặc liên kết Google/Zalo trước khi hủy liên kết Telegram.'
-                    : undefined
-                }
-                onClick={
-                  /** Unlinks Telegram from this account. @returns No value. */ () => {
-                    void handleUnlinkTelegram();
-                  }
-                }
-              >
-                Hủy liên kết Telegram
-              </button>
-            ) : (
-              telegramConfig?.enabled && (
-                <button
-                  type="button"
-                  className="secondary"
-                  disabled={pending || telegramBusy}
-                  onClick={
-                    /** Starts Telegram linking flow. @returns No value. */ () => {
-                      void handleLinkTelegram();
-                    }
-                  }
-                >
-                  {telegramBusy ? 'Đang mở Telegram…' : 'Liên kết Telegram'}
-                </button>
-              )
-            ))}
-          <button className="secondary" onClick={onLogout}>
-            Đăng xuất
+            }
+          >
+            Thêm email
           </button>
-        </Actions>
-      </div>
+        </div>
+      )}
+      {!provider && (
+        <div className="phase2-card account-security">
+          <h2>Bảo mật tài khoản</h2>
+          <InfoRows
+            items={[
+              {
+                label: 'Phương thức đăng nhập',
+                value: formatLoginMethods(
+                  Boolean(apiMode ? account.hasPassword : account.password),
+                  Boolean(account.google),
+                  Boolean(account.zalo),
+                  Boolean(account.telegram),
+                ),
+              },
+              {
+                label: 'Trạng thái mật khẩu',
+                value: (apiMode ? account.hasPassword : account.password)
+                  ? 'Đã thiết lập'
+                  : 'Chưa thiết lập',
+              },
+            ]}
+          />
+          <Actions className="security-actions">
+            {(apiMode ? account.hasPassword : account.password) ? (
+              <button
+                className="secondary"
+                onClick={
+                  /** Open password dialog. @returns No value. */ () => {
+                    setError('');
+                    setPasswordOpen(true);
+                  }
+                }
+              >
+                Đổi mật khẩu
+              </button>
+            ) : (
+              <>
+                <button className="secondary" onClick={onRecover}>
+                  Đặt mật khẩu qua OTP
+                </button>
+              </>
+            )}
+          </Actions>
+        </div>
+      )}
+      {account.role === 'user' && (
+        <div className="phase2-card account-connections">
+          <h2>Tài khoản liên kết</h2>
+          {apiMode && (
+            <div className="account-method">
+              <strong>Google</strong>
+              {account.google ? (
+                <span>Đã liên kết</span>
+              ) : provider ? (
+                <span className="muted">Cần thêm email</span>
+              ) : (
+                <button
+                  className="secondary"
+                  aria-label="Liên kết Google"
+                  disabled={pending}
+                  onClick={
+                    /** Open Google chooser. @returns Nothing. */ () => {
+                      setError('');
+                      setLinkDialog('google');
+                    }
+                  }
+                >
+                  Liên kết
+                </button>
+              )}
+            </div>
+          )}
+          {[
+            {
+              name: 'Zalo',
+              linked: account.zalo,
+              enabled: zaloEnabled,
+              linking: zaloBusy,
+              other: account.telegram,
+            },
+            {
+              name: 'Telegram',
+              linked: account.telegram,
+              enabled: telegramConfig?.enabled,
+              linking: telegramBusy,
+              other: account.zalo,
+            },
+          ].map(
+            /** Render available providers with their own action. @param method Provider state. @returns Connection row. */ (
+              method,
+            ) => {
+              if (!method.linked && !method.enabled) return null;
+              const onlyLogin =
+                method.linked &&
+                !method.other &&
+                !account.google &&
+                !(apiMode ? account.hasPassword : account.password);
+              return (
+                <div className="account-method" key={method.name}>
+                  <strong>{method.name}</strong>
+                  {onlyLogin ? (
+                    <span>Đang sử dụng</span>
+                  ) : (
+                    <button
+                      className="secondary"
+                      type="button"
+                      disabled={pending || method.linking}
+                      aria-label={`${method.linked ? 'Hủy liên kết' : 'Liên kết'} ${method.name}`}
+                      onClick={
+                        /** Apply only the selected method. @returns Completion. */ () =>
+                          method.name === 'Zalo'
+                            ? method.linked
+                              ? handleUnlinkZalo()
+                              : handleLinkZalo()
+                            : method.linked
+                              ? handleUnlinkTelegram()
+                              : handleLinkTelegram()
+                      }
+                    >
+                      {method.linking
+                        ? 'Đang mở…'
+                        : method.linked
+                          ? 'Hủy liên kết'
+                          : 'Liên kết'}
+                    </button>
+                  )}
+                </div>
+              );
+            },
+          )}
+          {!account.google &&
+            !(apiMode ? account.hasPassword : account.password) &&
+            Boolean(account.zalo) !== Boolean(account.telegram) && (
+              <p className="muted">
+                Thêm cách đăng nhập khác trước khi hủy liên kết duy nhất.
+              </p>
+            )}
+        </div>
+      )}
       <div className="phase2-card">
         <div className="session-card-header">
           <div>
@@ -960,6 +1046,111 @@ export function AccountPage({
           </ul>
         )}
       </div>
+      <button className="secondary account-logout" onClick={onLogout}>
+        Đăng xuất
+      </button>
+      {linkDialog && (
+        <Modal
+          title={
+            linkDialog === 'google' ? 'Liên kết Google' : 'Thêm email khôi phục'
+          }
+          onClose={closeLink}
+          dismissDisabled={pending}
+        >
+          {error && (
+            <p role="alert" className="error-banner">
+              {error}
+            </p>
+          )}
+          {linkDialog === 'google' ? (
+            <div className="phase2-form">
+              <p>Chọn tài khoản Google có email {account.email}.</p>
+              <GoogleLoginButton onCredential={linkGoogle} />
+            </div>
+          ) : (
+            <form className="phase2-form" onSubmit={verifyEmail}>
+              {!sent ? (
+                <>
+                  <p>
+                    Bạn cần đăng nhập trong vòng 15 phút gần đây để thêm email.
+                  </p>
+                  <Field key="email" id="link-email" label="Email">
+                    <input
+                      id="link-email"
+                      type="email"
+                      required
+                      autoComplete="email"
+                      disabled={pending}
+                      value={emailDraft}
+                      onChange={
+                        /** Edit email. @param e Input event. @returns Nothing. */ (
+                          e,
+                        ) => setEmailDraft(e.target.value)
+                      }
+                    />
+                  </Field>
+                </>
+              ) : (
+                <>
+                  <p>
+                    Nếu {emailDraft} chưa được sử dụng, bạn sẽ nhận mã có hiệu
+                    lực trong 5 phút.
+                  </p>
+                  <Field key="otp" id="link-code" label="Mã xác minh">
+                    <input
+                      id="link-code"
+                      name="code"
+                      autoComplete="one-time-code"
+                      inputMode="numeric"
+                      pattern="[0-9]{6}"
+                      maxLength={6}
+                      required
+                    />
+                  </Field>
+                  <Field
+                    id="link-password"
+                    label="Mật khẩu mới (không bắt buộc)"
+                  >
+                    <PasswordInput
+                      id="link-password"
+                      name="password"
+                      autoComplete="new-password"
+                      minLength={8}
+                      maxLength={256}
+                    />
+                  </Field>
+                  <p className="muted">
+                    Từ 8 ký tự, gồm chữ hoa, chữ thường, số và ký tự đặc biệt.
+                  </p>
+                  <Field id="link-repeat" label="Nhập lại mật khẩu">
+                    <PasswordInput
+                      id="link-repeat"
+                      name="confirmation"
+                      autoComplete="new-password"
+                    />
+                  </Field>
+                  <button
+                    type="button"
+                    className="subtle-button"
+                    disabled={pending}
+                    onClick={
+                      /** Return to email entry. @returns Nothing. */ () => {
+                        setSent(false);
+                        setError('');
+                      }
+                    }
+                  >
+                    Đổi email hoặc gửi lại mã
+                  </button>
+                </>
+              )}
+              <button className="primary" disabled={pending}>
+                {pending ? 'Đang xử lý…' : sent ? 'Xác minh email' : 'Gửi mã'}
+              </button>
+            </form>
+          )}
+        </Modal>
+      )}
       {avatarOpen && (
         <AvatarDialog
           account={account}

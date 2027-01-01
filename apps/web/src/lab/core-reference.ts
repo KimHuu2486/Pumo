@@ -169,7 +169,8 @@ function fields(type?: string): Fields | undefined {
 function access(path: string) {
   if (
     path.startsWith('/health') ||
-    /^\/api\/v1\/identity\/(google|registration|password\/reset|login)(\/|$)/.test(
+    /^\/api\/v1\/identity\/google(?:\/config)?$/.test(path) ||
+    /^\/api\/v1\/identity\/(registration|password\/reset|login)(\/|$)/.test(
       path,
     )
   )

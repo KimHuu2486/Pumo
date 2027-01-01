@@ -8,7 +8,7 @@ import { useWorkspace } from '../app/use-workspace';
 
 interface AvatarProps {
   account: LocalAccount;
-  size: 34 | 44 | 96;
+  size: 34 | 44 | 64 | 96;
   className?: string;
 }
 

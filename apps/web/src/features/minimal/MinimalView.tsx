@@ -258,7 +258,7 @@ export function MinimalView({
    * @returns Nothing.
    */
   function handleScanReceipt(): void {
-    pumiPanel?.open(undefined, 'receipt');
+    pumiPanel?.open(undefined, 'capture');
   }
 
   /** Prioritize pending classifications over recurring obligations.

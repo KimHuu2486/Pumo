@@ -365,32 +365,59 @@
 }
 @container (max-width: 639px) {
   .plan-row {
-    grid-template-columns: 36px minmax(0, 1fr);
+    grid-template-columns: 36px minmax(0, 1fr) auto;
     grid-template-areas:
-      'ic name'
-      'body body'
-      'right right';
+      'ic name actions'
+      'activity activity activity'
+      'status status status'
+      'body body body';
+    row-gap: 0;
+    column-gap: 8px;
   }
 
-  .plan-row-right .plan-row-actions {
-    margin-left: auto;
-    grid-column: 3;
-  }
-  .plan-row-right:empty {
-    display: none;
-  }
   .plan-row-icon {
     width: 36px;
     height: 36px;
   }
-
+  .plan-row-name,
   .plan-row-right {
-    justify-items: start;
-    grid-template-columns: auto 1fr auto;
-    gap: 4px 6px;
-    align-items: center;
-    width: 100%;
+    display: contents;
+  }
+  .plan-row-name h3 {
+    grid-area: name;
+  }
+  .plan-row-name .chip,
+  .plan-row-name .phase2-badge {
+    grid-area: status;
+    justify-self: start;
+    margin-top: 6px;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .plan-row-name .phase2-badge {
+    grid-area: activity;
+  }
+  .plan-row-body,
+  .plan-row-remaining,
+  .plan-row-sub {
+    margin-top: 8px;
+  }
+  .plan-row-actions {
+    grid-area: actions;
+    gap: 2px;
+  }
+  .plan-row-remaining {
+    grid-column: 1 / -1;
+    grid-row: 5;
     text-align: left;
+  }
+  .plan-row-remaining:has(+ .plan-row-sub) {
+    grid-column-end: 3;
+  }
+  .plan-row-sub {
+    grid-column: 3;
+    grid-row: 5;
   }
 }
 @media (max-width: 600px) {
@@ -402,18 +429,6 @@
   }
 }
 
-@container (max-width: 359px) {
-  .plan-row-right {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .plan-row-right .plan-row-actions {
-    grid-column: 2;
-    grid-row: 1 / 3;
-  }
-  .plan-row-sub {
-    grid-column: 1;
-  }
-}
 /* Savings goals share the progress calculation and ring used by Planning. */
 .savings-grid {
   display: grid;

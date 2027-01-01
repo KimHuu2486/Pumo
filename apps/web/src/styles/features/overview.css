@@ -1679,6 +1679,10 @@
   font-size: 13.5px;
 }
 
+.pending-queue-amount.is-income {
+  color: var(--pos);
+}
+
 .pending-queue-cta {
   color: var(--brand-text);
   font-size: 12.5px;

@@ -388,11 +388,20 @@ test(
   }) => {
     await pinDemoClock(page);
     await login(page, '/budgets');
-    await page
+    const row = page
       .locator('.budget-row')
-      .filter({ hasText: 'Nhà ở & Hóa đơn' })
-      .getByRole('button', { name: '+ Phân bổ', exact: true })
-      .click();
+      .filter({ hasText: 'Nhà ở & Hóa đơn' });
+    const allocate = row.getByRole('button', {
+      name: '+ Phân bổ',
+      exact: true,
+    });
+    await expect(allocate).toBeVisible();
+    const icon = await row.locator('.plan-row-icon').boundingBox();
+    const button = await allocate.boundingBox();
+    expect(
+      Math.abs(icon!.y + icon!.height / 2 - button!.y - button!.height / 2),
+    ).toBeLessThan(3);
+    await allocate.click();
     const dialog = page.getByRole('dialog', { name: 'Phân bổ ngân sách' });
     await expect(
       dialog.getByText('Nhà ở & Hóa đơn', { exact: true }),
