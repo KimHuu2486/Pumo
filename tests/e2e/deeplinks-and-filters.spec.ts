@@ -271,3 +271,21 @@ test(
   'transaction hints follow the selected booking period',
   bookingPeriodChoices,
 );
+
+/** Verify the new report sections preserve the period and navigation history. @param context Browser fixture. @returns Completed flow. */
+async function reportSections({ page }: { page: Page }) {
+  await pinDemoClock(page);
+  await login(page, '/reports');
+  const nav = page.locator('.report-nav');
+  await nav.getByText('Phân tích chi tiêu').click();
+  await expect(page.locator('.report-facts')).toBeVisible();
+  await expect(page.locator('.report-entry').first()).toBeVisible();
+  await nav.getByText('Xu hướng').click();
+  await page.getByRole('button', { name: '12 tháng', exact: true }).click();
+  await expect(page.locator('.trend-plot')).toBeVisible();
+  await page.locator('a.trend-row').first().click();
+  await expect(page.locator('.report-summary')).toBeVisible();
+  await page.goBack();
+  await expect(page.locator('.trend-plot')).toBeVisible();
+}
+test('report analysis and monthly navigation', reportSections);

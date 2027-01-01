@@ -7,8 +7,8 @@ interface BalanceSummaryProps {
   label: string;
   amount: number;
   note?: ReactNode;
-  first: [string, number];
-  second: [string, number];
+  first: [string, number, string?, string?];
+  second: [string, number, string?, string?];
   children?: ReactNode;
 }
 
@@ -60,11 +60,27 @@ export function BalanceSummary({
       <dl className="balance-details">
         <div>
           <dt>{first[0]}</dt>
-          <dd>{formatMoney(first[1])}</dd>
+          <dd>
+            {first[2] ? (
+              <a href={first[2]} aria-label={first[3]}>
+                {formatMoney(first[1])} ↗
+              </a>
+            ) : (
+              formatMoney(first[1])
+            )}
+          </dd>
         </div>
         <div>
           <dt>{second[0]}</dt>
-          <dd>{formatMoney(second[1])}</dd>
+          <dd>
+            {second[2] ? (
+              <a href={second[2]} aria-label={second[3]}>
+                {formatMoney(second[1])} ↗
+              </a>
+            ) : (
+              formatMoney(second[1])
+            )}
+          </dd>
         </div>
       </dl>
       {children}
