@@ -144,7 +144,10 @@ export function PlanningWorkspace({
       ) => period.id === selectedPeriodId,
     ) ?? ledger.period;
   const periodId = viewedPeriod.id;
-  const plan = ledger.budgetPlan;
+  const plan =
+    ledger.budgetPlan && ledger.budgetPlan.effectiveFrom <= viewedPeriod.start
+      ? ledger.budgetPlan
+      : ledger.currentBudgetPlan;
   const hasAutomaticAllocation =
     plan &&
     plan.effectiveFrom <= viewedPeriod.start &&

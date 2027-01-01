@@ -148,8 +148,11 @@ export function fetchPeriodBundles(
  */
 export function fetchBudgetPlan(
   token: string,
-): Promise<{ plan: BudgetPlan | null }> {
-  return api<{ plan: BudgetPlan | null }>(`${PLANNING_BASE}/plan`, token);
+): Promise<{ plan: BudgetPlan | null; currentPlan?: BudgetPlan | null }> {
+  return api<{ plan: BudgetPlan | null; currentPlan?: BudgetPlan | null }>(
+    `${PLANNING_BASE}/plan`,
+    token,
+  );
 }
 
 /** Dispatches Planning-owned commands (budget plan, allocations, goals and goal-funded expenses).

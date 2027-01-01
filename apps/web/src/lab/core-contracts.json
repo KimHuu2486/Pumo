@@ -1003,7 +1003,8 @@
       "createdAt": "date-time"
     },
     "AnonymousTypeOfBudgetPlan": {
-      "plan": "BudgetPlan"
+      "plan": "BudgetPlan",
+      "currentPlan": "BudgetPlan"
     },
     "AnonymousTypeOfPeriodSummary": {
       "period": "PeriodSummary"

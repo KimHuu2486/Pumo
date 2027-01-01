@@ -275,6 +275,47 @@ describe(
     );
 
     it(
+      'keeps the current automatic plan while the next plan is scheduled',
+      /** Verify a future version does not shadow the current one. @returns Nothing. */ () => {
+        mockApi.apiMode = false;
+        const ledger = createPhase2Ledger();
+        ledger.period = { ...ledger.period, processed: false, closed: false };
+        ledger.periods = [ledger.period];
+        const wallet = ledger.purposes.find(
+          /** Select a spending wallet. @param item Wallet. @returns Match. */ (
+            item,
+          ) => item.active && item.kind === 'expense',
+        )!;
+        ledger.currentBudgetPlan = {
+          effectiveFrom: ledger.period.start,
+          cadence: 'month',
+          items: [
+            {
+              targetType: 'purpose',
+              targetId: wallet.id,
+              auto: true,
+              amount: 50000,
+              priority: 0,
+            },
+          ],
+        };
+        ledger.budgetPlan = {
+          effectiveFrom: '2099-01-01',
+          cadence: 'month',
+          items: [],
+        };
+        act(
+          /** Display the current period. @returns Nothing. */ () => {
+            root.render(
+              <PlanningWorkspace ledger={ledger} dispatch={vi.fn()} />,
+            );
+          },
+        );
+        expect(host.textContent).toContain('Chờ xử lý đầu kỳ');
+      },
+    );
+
+    it(
       'clamps first API-mode plan date to today with min bound, keeps Sandbox period start, and shows grant badge only with processed true',
       /** Verifies R2-WEB-03b and R2-WEB-09 (#136) date clamping and processing badges. @returns No value. */ () => {
         vi.spyOn(Date, 'now').mockReturnValue(

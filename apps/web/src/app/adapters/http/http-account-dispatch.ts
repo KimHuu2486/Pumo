@@ -349,14 +349,25 @@ export async function dispatchAccountCommand(
               }
             : { credential: command.credential },
         );
+        const nextLedger = current.ledger
+          ? {
+              ...current.ledger,
+              profile: { ...current.ledger.profile, email: updated.email },
+            }
+          : null;
         const nextState = buildPhase2Envelope(
           updated,
-          current.ledger,
+          nextLedger,
           { accounts: [], actions: [], activity: [], alerts: [] },
           current.token,
         );
         return {
-          snapshot: { ...current, account: updated, state: nextState },
+          snapshot: {
+            ...current,
+            account: updated,
+            ledger: nextLedger,
+            state: nextState,
+          },
           result: {
             identities: nextState.identities,
             account: updated,
