@@ -210,9 +210,8 @@ div.empty-notice p {
     line-height: 1.35;
   }
 
-  .login-page .login-welcome > img {
+  .login-page .login-welcome > .login-mascot {
     width: 76px;
-    height: 94px;
   }
 }
 

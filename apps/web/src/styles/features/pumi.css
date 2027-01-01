@@ -227,6 +227,10 @@
 .pumi-empty-mascot {
   position: relative;
   width: 104px;
+}
+
+.login-mascot,
+.pumi-empty-mascot {
   aspect-ratio: 1182 / 1330;
   --pumi-cycle: 6s;
   pointer-events: none;

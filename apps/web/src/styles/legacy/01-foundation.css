@@ -1109,10 +1109,11 @@ tbody tr {
   color: var(--muted);
   margin-top: 48px;
 }
-.login-welcome > img {
-  width: 288px;
+.login-welcome > .login-mascot {
+  position: relative;
+  display: block;
+  width: auto;
   height: 288px;
-  object-fit: contain;
   margin: 68px auto 0;
 }
 .login-form-area {
@@ -1258,7 +1259,7 @@ tbody tr {
     padding: 32px;
     min-height: 520px;
   }
-  .login-welcome > img {
+  .login-welcome > .login-mascot {
     margin-top: 65px;
     height: 240px;
   }
@@ -1473,10 +1474,10 @@ tbody tr {
     line-height: 22px;
     max-width: 75%;
   }
-  .login-welcome > img {
+  .login-welcome > .login-mascot {
     position: absolute;
     width: 90px;
-    height: 110px;
+    height: auto;
     right: 4px;
     bottom: 4px;
     margin: 0;

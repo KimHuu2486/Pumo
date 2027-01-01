@@ -32,6 +32,7 @@ import {
   type PumiDraftInput,
   type PumiResult,
 } from '../../app/domain/phase2-pumi';
+import { PumiMascot } from '../../components/PumiMascot';
 import { Icon } from '../../components/Button';
 import { PumiDraft } from './PumiDraft';
 import { PumiInsightStrip } from './PumiInsightStrip';
@@ -703,13 +704,7 @@ export function PumiConversation({
         )}
         {!turns.length && (
           <div className="pumi-empty">
-            <span className="pumi-empty-mascot" aria-hidden="true">
-              <span className="pumi-art">
-                <span className="pumi-shadow" />
-                <span className="pumi-flight" />
-                <span className="pumi-star" />
-              </span>
-            </span>
+            <PumiMascot className="pumi-empty-mascot" />
             <h2>Bạn muốn kiểm tra điều gì?</h2>
 
             <div className="pumi-samples" aria-label="Câu mẫu">
