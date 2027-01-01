@@ -1,11 +1,7 @@
 /** Purpose: Draw two-mode (period and date-range) cumulative cashflow charts with direct labels, interactive crosshair and accessible data table. */
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, JSX, KeyboardEvent, PointerEvent } from 'react';
-import {
-  addCalendarDays,
-  formatDate,
-  startOfCalendarWeek,
-} from '../../app/domain/dates';
+import { addCalendarDays } from '../../app/domain/dates';
 import { formatAmountNumber, formatMoney } from '../../app/domain/money';
 import { getReport } from '../../app/domain/prototype-selectors';
 import { Icon } from '../../components/Button';
@@ -48,22 +44,15 @@ function diffDays(start: string, end: string): number {
 }
 
 /** Groups wide date ranges while preserving totals and the cumulative value at each bucket end.
- * @param days Daily report intervals. @param unit Selected grouping.
+ * @param days Daily report intervals.
  * @returns Daily, monthly or yearly chart intervals.
  */
-function groupChartIntervals(
-  days: Report['intervals'],
-  unit: string,
-): Report['intervals'] {
-  if (unit === 'day' && days.length <= 366) return days;
+function groupChartIntervals(days: Report['intervals']): Report['intervals'] {
+  if (days.length <= 366) return days;
   const yearly = days.length > 366 * 15;
   const groups: Report['intervals'] = [];
   for (const day of days) {
-    const label = yearly
-      ? day.from.slice(0, 4)
-      : unit === 'week' && days.length <= 366
-        ? startOfCalendarWeek(day.from)
-        : day.from.slice(0, 7);
+    const label = yearly ? day.from.slice(0, 4) : day.from.slice(0, 7);
     const last = groups.at(-1);
     if (last?.label === label) {
       last.to = day.to;
@@ -75,11 +64,6 @@ function groupChartIntervals(
       groups.push({ ...day, label });
     }
   }
-  for (const group of groups)
-    group.label =
-      group.label.length === 10
-        ? formatDate(group.from).slice(0, 5)
-        : group.label.split('-').reverse().join('/');
   return groups;
 }
 
@@ -121,13 +105,6 @@ export function CashflowChart({
   );
 
   const isPeriod = variant === 'period' && Boolean(period);
-  const [unit, setUnit] = useState(
-    report.intervals.length > 90
-      ? 'month'
-      : report.intervals.length > 31
-        ? 'week'
-        : 'day',
-  );
   const [cumulative, setCumulative] = useState(false);
   const showBars = !isPeriod && !cumulative;
   const [tableOpen, setTableOpen] = useState(false);
@@ -143,10 +120,9 @@ export function CashflowChart({
         : report.intervals;
       return groupChartIntervals(
         plotted.length > 0 ? plotted : report.intervals,
-        isPeriod ? 'day' : unit,
       );
     },
-    [report.intervals, today, unit, isPeriod],
+    [report.intervals, today],
   );
   const grouped = intervals.some(
     /** Detects multi-day intervals. @param item Chart data. @returns Whether a day has been grouped. */
@@ -442,44 +418,22 @@ export function CashflowChart({
             role="group"
             aria-label="Cách xem dòng tiền"
           >
-            {(report.intervals.length > 366
-              ? ['month']
-              : ['day', 'week', 'month']
-            ).map(
-              /** Render available time scales. @param scale Chart grouping. @returns Mode switch. */ (
-                scale,
-              ) => (
-                <button
-                  key={scale}
-                  type="button"
-                  aria-pressed={showBars && unit === scale}
-                  onClick={
-                    /** Switch granularity. @returns Nothing. */ () => {
-                      setUnit(scale);
-                      setCumulative(false);
-                      setSelectedIndex(null);
-                    }
-                  }
-                >
-                  {report.intervals.length > 366 * 15
-                    ? 'Năm'
-                    : scale === 'day'
-                      ? 'Ngày'
-                      : scale === 'week'
-                        ? 'Tuần'
-                        : 'Tháng'}
-                </button>
-              ),
-            )}
+            <button
+              type="button"
+              aria-pressed={showBars}
+              onClick={
+                /** Show individual interval values. @returns Nothing. */ () =>
+                  setCumulative(false)
+              }
+            >
+              {grouped ? 'Theo kỳ' : 'Theo ngày'}
+            </button>
             <button
               type="button"
               aria-pressed={!showBars}
               onClick={
-                /** Inspect running totals. @returns Nothing. */ () => {
-                  setUnit(report.intervals.length > 366 ? 'month' : 'day');
-                  setSelectedIndex(null);
-                  setCumulative(true);
-                }
+                /** Inspect running totals. @returns Nothing. */ () =>
+                  setCumulative(true)
               }
             >
               Cộng dồn
@@ -489,7 +443,7 @@ export function CashflowChart({
       )}
       {showBars && (
         <IntervalBars
-          key={`${unit}:${intervals[0]?.from}:${intervals.at(-1)?.to}`}
+          key={`${intervals[0]?.from}:${intervals.at(-1)?.to}`}
           intervals={intervals}
         />
       )}

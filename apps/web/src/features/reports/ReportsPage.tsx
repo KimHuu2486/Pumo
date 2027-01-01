@@ -1,10 +1,7 @@
 /** Purpose: Render date-scoped financial reports, interactive summary KPIs and history drill-down. */
 import { useCallback, useMemo, useState } from 'react';
 import type { JSX } from 'react';
-import {
-  getLatestReportDate,
-  formatBudgetPeriod,
-} from '../../app/domain/dates';
+import { getLatestReportDate, formatDate } from '../../app/domain/dates';
 
 import {
   getDefaultReportRange,
@@ -15,9 +12,8 @@ import { navigate } from '../../app/hash-router';
 import type { FinancialSnapshot as PrototypeState } from '../../app/models/index';
 import { Icon } from '../../components/Button';
 import { PageHeader } from '../../components/FeatureUI';
-import { BalanceSummary } from '../../components/BalanceSummary';
+import { FigureRow, KpiFigure, MoneyHero } from '../../components/MoneyHero';
 
-import { ReportInsights } from './ReportInsights';
 import { CashflowChart } from './CashflowChart';
 import {
   ExpenseBreakdown,
@@ -43,7 +39,6 @@ export function ReportsPage({
   query,
   phase2 = false,
 }: ReportsProps): JSX.Element {
-  const [composition, setComposition] = useState(false);
   const [rangeOpen, setRangeOpen] = useState(false);
   const defaults = getDefaultReportRange(state);
   let from = query.get('from') ?? defaults.from;
@@ -115,8 +110,7 @@ export function ReportsPage({
    */
   function selectBreakdown(slice: ExpenseBreakdownSlice): void {
     const params = new URLSearchParams({ from, to, type: 'expense' });
-    if (slice.kind === 'source' && slice.id) params.set('sourceId', slice.id);
-    else if (slice.kind === 'purpose' && slice.id) {
+    if (slice.kind === 'purpose' && slice.id) {
       params.set('purposeId', slice.id);
     } else if (slice.kind === 'goal' && slice.id) {
       params.set('goalId', slice.id);
@@ -154,7 +148,9 @@ export function ReportsPage({
             aria-label="Chọn khoảng ngày báo cáo"
           >
             <Icon name="calendar" />
-            <span>{formatBudgetPeriod({ start: from, end: to })}</span>
+            <span>
+              {formatDate(from)} – {formatDate(to)}
+            </span>
             <Icon name="down" />
           </button>
         }
@@ -176,57 +172,46 @@ export function ReportsPage({
       ) : loadingServer ? (
         <p role="status">Đang tải báo cáo…</p>
       ) : (
-        !emptyPeriod && (
-          <section
-            className="report-summary"
-            aria-label="Tổng thu chi trong kỳ"
+        <section className="report-summary" aria-label="Tổng thu chi trong kỳ">
+          <FigureRow
+            hero={
+              <MoneyHero
+                label="Chênh lệch Thu − Chi"
+                amount={report.net}
+                sign="auto"
+              />
+            }
           >
-            <BalanceSummary
-              label={report.net < 0 ? 'Chi vượt thu' : 'Còn lại sau chi tiêu'}
-              amount={Math.abs(report.net)}
-              note={report.income === 0 ? 'Chưa có thu nhập' : null}
-              first={[
-                <a
-                  key="income"
-                  aria-label="Xem giao dịch thu"
-                  href={drillHref('income')}
-                >
-                  Tổng thu <Icon name="arrow" />
-                </a>,
-                report.income,
-              ]}
-              second={[
-                <a
-                  key="expense"
-                  aria-label="Xem giao dịch chi"
-                  href={drillHref('expense')}
-                >
-                  Tổng chi <Icon name="arrow" />
-                </a>,
-                report.expense,
-              ]}
-            >
-              {share && (
-                <div className="report-ratio" data-deficit={report.net < 0}>
-                  <div>
-                    <span
-                      style={{
-                        width:
-                          Math.min(
-                            100,
-                            (100 * report.expense) / report.income,
-                          ) + '%',
-                      }}
-                    />
-                  </div>
-                  <p>
-                    Đã chi <strong>{share}</strong> thu nhập
-                  </p>
-                </div>
-              )}
-            </BalanceSummary>
-          </section>
-        )
+            <KpiFigure
+              label="Tổng thu"
+              amount={report.income}
+              tone="pos"
+              href={drillHref('income')}
+              linkLabel="Xem giao dịch thu"
+            />
+            <KpiFigure
+              label="Tổng chi"
+              amount={report.expense}
+              tone="neg"
+              href={drillHref('expense')}
+              linkLabel="Xem giao dịch chi"
+            />
+          </FigureRow>
+          {share && (
+            <div className="report-ratio">
+              <div>
+                <span
+                  style={{
+                    width: `${Math.min(100, (100 * report.expense) / report.income)}%`,
+                  }}
+                />
+              </div>
+              <p>
+                Đã chi <strong>{share}</strong> thu nhập
+              </p>
+            </div>
+          )}
+        </section>
       )}
 
       {!unavailable && !loadingServer && emptyPeriod && (
@@ -253,54 +238,23 @@ export function ReportsPage({
       )}
 
       {!unavailable && !loadingServer && !emptyPeriod && (
-        <>
-          <div
-            className="report-views"
-            role="group"
-            aria-label="Biểu đồ báo cáo"
-          >
-            <button
-              type="button"
-              aria-pressed={!composition}
-              onClick={
-                /** Show cash flow on small screens. @returns Nothing. */ () =>
-                  setComposition(false)
-              }
-            >
-              Dòng tiền
-            </button>
-            <button
-              type="button"
-              aria-pressed={composition}
-              onClick={
-                /** Show expense distribution. @returns Nothing. */ () =>
-                  setComposition(true)
-              }
-            >
-              Cơ cấu chi
-            </button>
-          </div>
-          <div className="report-charts" data-composition={composition}>
-            <CashflowChart
-              key={'flow:' + from + to}
-              report={report}
-              variant="range"
-            />
-            <ExpenseBreakdown
-              key={'parts:' + from + to}
-              sources={hitEntryCap ? undefined : state.sources}
-              report={report}
-              onSelect={selectBreakdown}
-            />
-          </div>
-          <ReportInsights report={report} partial={hitEntryCap} />
-        </>
+        <div className="report-charts">
+          <CashflowChart
+            key={'flow:' + from + to}
+            report={report}
+            variant="range"
+          />
+          <ExpenseBreakdown
+            key={'parts:' + from + to}
+            report={report}
+            onSelect={selectBreakdown}
+          />
+        </div>
       )}
 
       {phase2 && !unavailable && !loadingServer && (
         <ReportComparison
           key={from + to}
-          currentParts={report.breakdown}
           state={state}
           from={from}
           to={to}

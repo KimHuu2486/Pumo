@@ -22,7 +22,7 @@ test(
 );
 
 test(
-  'TC-086: an empty reference period does not imply a spending increase',
+  'TC-086: comparing two periods shows both totals and the expense difference',
   /** Verifies the two-period comparison in API mode. @param fixtures Playwright page fixture. @returns Promise settling after assertions. */ async ({
     page,
   }) => {
@@ -31,18 +31,15 @@ test(
     await expect(page).toHaveURL(/#\/overview/);
     await page.goto('#/reports');
 
-    await page.getByText('So sánh thu chi').click();
-    await page.getByRole('button', { name: 'Đổi kỳ', exact: true }).click();
+    await page.getByText('So sánh khoảng thời gian').click();
     await page.getByLabel('Từ ngày đối chiếu').fill('2026-10-01');
     await page.getByLabel('Đến ngày đối chiếu').fill('2026-10-31');
     await page.getByRole('button', { name: 'So sánh', exact: true }).click();
 
-    const summary = page
-      .getByRole('status')
-      .filter({ hasText: 'Kỳ đối chiếu' });
-    await expect(page.locator('.compare-tools')).toContainText('Tháng 10/2026');
-
-    await expect(summary).toContainText('chưa có giao dịch thu chi');
+    const summary = page.getByRole('status').filter({ hasText: 'Đối chiếu' });
+    await expect(summary).toContainText('Kỳ hiện tại');
+    await expect(summary).toContainText('01/10/2026 – 31/10/2026');
+    await expect(summary).toContainText('Chênh lệch chi');
   },
 );
 
