@@ -296,6 +296,25 @@ describe(
 
         const alert = container.querySelector('[role="alert"]');
         expect(alert?.textContent).toContain('Không thể kết nối máy chủ.');
+        act(
+          /** Open the reference date fields. @returns Nothing. */ () =>
+            container
+              .querySelector<HTMLButtonElement>('.compare-tools button')!
+              .click(),
+        );
+        act(
+          /** Leave the failed request unchanged. @returns Nothing. */ () =>
+            container
+              .querySelector<HTMLButtonElement>(
+                '.comparison-actions .text-button',
+              )!
+              .click(),
+        );
+        expect(
+          container.querySelector('[role="alert"]')?.textContent,
+        ).toContain('Không thể kết nối máy chủ.');
+        expect(container.textContent).not.toContain('Đang tổng hợp');
+        expect(fetchLedgerReportMock).toHaveBeenCalledTimes(1);
         expect(container.querySelector('.phase2-summary')).toBeNull();
       },
     );

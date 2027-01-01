@@ -210,6 +210,78 @@ describe(
         ).toBe('2026-10-31');
       },
     );
+
+    it(
+      'suppresses partial figures until a failed aggregate succeeds on retry',
+      /** Exercise network recovery. @returns Settled UI assertions. */ async () => {
+        const ledger = buildCappedLedger();
+        fetchLedgerReportMock
+          .mockRejectedValueOnce(new Error('offline'))
+          .mockResolvedValueOnce([
+            {
+              isExpense: true,
+              totalVnd: 9876000,
+              purposeWalletId: 'purpose-food',
+              goalId: null,
+            },
+          ]);
+        await act(
+          /** Mount the capped report. @returns React updates. */ async () => {
+            root.render(
+              <WorkspaceContext value={buildWorkspaceValue(vi.fn())}>
+                <ReportsPage
+                  state={ledger}
+                  query={new URLSearchParams('from=2026-11-01&to=2026-11-11')}
+                  phase2
+                />
+              </WorkspaceContext>,
+            );
+          },
+        );
+        expect(
+          container.querySelector(
+            '.report-summary,.report-insights,.phase2-comparison',
+          ),
+        ).toBeNull();
+        await act(
+          /** Retry the failed request. @returns React updates. */ async () => {
+            container
+              .querySelector<HTMLButtonElement>('[role=alert] button')!
+              .click();
+          },
+        );
+        expect(
+          container.querySelector('.report-summary')?.textContent,
+        ).toContain('9.876.000');
+      },
+    );
+    it(
+      'replaces both charts on range changes',
+      /** Exercise sibling chart reconciliation. @returns Nothing. */ () => {
+        const ledger = createPhase2Ledger();
+        for (const end of ['11', '09', '08']) {
+          act(
+            /** Render next dates. @returns Nothing. */ () =>
+              root.render(
+                <ReportsPage
+                  state={ledger}
+                  query={
+                    new URLSearchParams('from=2026-11-01&to=2026-11-' + end)
+                  }
+                  phase2
+                />,
+              ),
+          );
+          expect(container.querySelectorAll('.cashflow-panel')).toHaveLength(1);
+          expect(container.querySelectorAll('.composition-card')).toHaveLength(
+            1,
+          );
+          expect(
+            container.querySelectorAll('.interval-plot button'),
+          ).toHaveLength(Number(end));
+        }
+      },
+    );
     it(
       'R2-WEB-04 bounds chart rows across a century-long report',
       /** Verifies a wide chart does not mount thousands of hidden rows. @returns No value. */ () => {

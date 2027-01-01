@@ -1,6 +1,6 @@
 /** Purpose: Compare actual incoming and outgoing cash on one scale and open the selected date range. */
 import { useState, type JSX } from 'react';
-import { formatDate } from '../../app/domain/dates';
+import { formatDate, formatBudgetPeriod } from '../../app/domain/dates';
 import { formatMoney } from '../../app/domain/money';
 import type { getReport } from '../../app/domain/prototype-selectors';
 import { Icon } from '../../components/Button';
@@ -46,6 +46,10 @@ export function IntervalBars({
     labels.add(
       Math.round((tick * (intervals.length - 1)) / Math.max(1, tickCount - 1)),
     );
+  const selectedRange = formatBudgetPeriod({
+    start: active.from,
+    end: active.to,
+  });
   const href = `#/wallets/transactions?from=${active.from}&to=${active.to}`;
   return (
     <div className="interval-bars">
@@ -123,7 +127,7 @@ export function IntervalBars({
         </div>
       </div>
       <div className="interval-readout" aria-live="polite">
-        <a href={href} aria-label={`Xem giao dịch ${active.label}`}>
+        <a href={href} aria-label={`Xem giao dịch ${selectedRange}`}>
           <span>
             {activeIndex === peakIndex && peakExpense
               ? active.from === active.to
@@ -132,12 +136,7 @@ export function IntervalBars({
               : 'Xem giao dịch'}
           </span>
           <strong>
-            {active.from === active.to
-              ? active.label
-              : formatDate(active.from).slice(0, 5) +
-                ' – ' +
-                formatDate(active.to).slice(0, 5)}{' '}
-            <Icon name="arrow" />
+            {selectedRange} <Icon name="arrow" />
           </strong>
         </a>
         <div>

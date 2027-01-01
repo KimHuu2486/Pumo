@@ -56,7 +56,7 @@ export function ReportsPage({
     from = defaults.from;
     to = defaults.to;
   }
-  const { hitEntryCap, activeGroups, loadingServer } = useServerReport(
+  const { hitEntryCap, activeGroups, loadingServer, retry } = useServerReport(
     state,
     from,
     to,
@@ -133,6 +133,7 @@ export function ReportsPage({
     return `#/wallets/transactions?${new URLSearchParams({ from, to, type }).toString()}`;
   }
 
+  const unavailable = hitEntryCap && !activeGroups && !loadingServer;
   const emptyPeriod =
     report.transactions.length === 0 &&
     report.income === 0 &&
@@ -164,7 +165,14 @@ export function ReportsPage({
         </p>
       )}
 
-      {loadingServer ? (
+      {unavailable ? (
+        <div className="empty-notice" role="alert">
+          <p>Chưa tải được số liệu đầy đủ của kỳ này.</p>
+          <button type="button" className="secondary" onClick={retry}>
+            Thử lại
+          </button>
+        </div>
+      ) : loadingServer ? (
         <p role="status">Đang tải báo cáo…</p>
       ) : (
         !emptyPeriod && (
@@ -220,7 +228,7 @@ export function ReportsPage({
         )
       )}
 
-      {!loadingServer && emptyPeriod && (
+      {!unavailable && !loadingServer && emptyPeriod && (
         <div className="empty-notice" role="status">
           <p>Không có giao dịch thu chi trong khoảng ngày này.</p>
           <button
@@ -236,19 +244,23 @@ export function ReportsPage({
         </div>
       )}
 
-      {hitEntryCap && (
+      {hitEntryCap && activeGroups && (
         <p className="empty-notice" role="status">
           Biểu đồ dòng tiền chỉ gồm 5.000 giao dịch gần nhất. Tổng thu, tổng chi
           và cơ cấu theo mục đích dùng số liệu tổng hợp từ máy chủ.
         </p>
       )}
 
-      {!loadingServer && !emptyPeriod && (
+      {!unavailable && !loadingServer && !emptyPeriod && (
         <>
           <div className="report-charts">
-            <CashflowChart key={from + to} report={report} variant="range" />
+            <CashflowChart
+              key={'flow:' + from + to}
+              report={report}
+              variant="range"
+            />
             <ExpenseBreakdown
-              key={from + to}
+              key={'parts:' + from + to}
               sources={hitEntryCap ? undefined : state.sources}
               report={report}
               onSelect={selectBreakdown}
@@ -258,7 +270,7 @@ export function ReportsPage({
         </>
       )}
 
-      {phase2 && !loadingServer && (
+      {phase2 && !unavailable && !loadingServer && (
         <ReportComparison
           key={from + to}
           currentParts={report.breakdown}

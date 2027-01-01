@@ -55,7 +55,9 @@ export function ReportComparison({
   );
   const [range, setRange] = useState<{ from: string; to: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [error, setError] = useState('');
+  const [validation, setError] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const error = editing ? validation : loadError;
   const [serverComparison, setServerComparison] = useState<{
     key: string;
     current?: ReportTotals;
@@ -94,6 +96,7 @@ export function ReportComparison({
           ) => {
             if (cancelled) return;
             const [compareGroups, currentGroups] = responses;
+            setLoadError('');
             setServerComparison({
               key: requestKey,
               previous: {
@@ -101,7 +104,12 @@ export function ReportComparison({
                 parts: serverParts(compareGroups, state),
               },
               ...(currentGroups
-                ? { current: sumServerReportGroups(currentGroups) }
+                ? {
+                    current: {
+                      ...sumServerReportGroups(currentGroups),
+                      parts: serverParts(currentGroups, state),
+                    },
+                  }
                 : {}),
             });
           },
@@ -115,7 +123,7 @@ export function ReportComparison({
               return;
             }
             if (!cancelled) {
-              setError(errorMessage(failure));
+              setLoadError(errorMessage(failure));
             }
           },
         );
@@ -159,6 +167,7 @@ export function ReportComparison({
           prev,
         ) => prev + 1,
       );
+      setLoadError('');
       setServerComparison(null);
       setError('');
     } catch (failure) {
@@ -177,7 +186,7 @@ export function ReportComparison({
       ? serverComparison
       : null;
   const waitingForServer = Boolean(
-    range && hitEntryCap && token && !activeServer && !error,
+    range && hitEntryCap && token && !activeServer && !loadError,
   );
   const current: ReportTotals =
     hitEntryCap && (currentTotals || activeServer?.current)
@@ -188,15 +197,19 @@ export function ReportComparison({
       ? (activeServer?.previous ?? null)
       : localPrevious
     : null;
+
   const label = formatBudgetPeriod({ start: from, end: to });
   const other = range
     ? formatBudgetPeriod({ start: range.from, end: range.to })
     : '';
   const hasData = previous && (previous.income > 0 || previous.expense > 0);
+  const exactParts = hitEntryCap
+    ? (current.parts ?? (currentTotals ? currentParts : undefined))
+    : currentParts;
   const changes =
-    currentParts && previous && hasData
+    exactParts && previous && hasData
       ? deltas(
-          currentParts,
+          exactParts,
           hitEntryCap
             ? (previous.parts ?? [])
             : (localPrevious?.breakdown ?? []),
