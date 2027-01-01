@@ -1,4 +1,5 @@
 /** Purpose: Render the edit/delete form for persisted manual transactions. */
+import { TargetOptions } from '../../components/TargetOptions';
 import { useState } from 'react';
 import type { ChangeEvent, FormEvent, JSX } from 'react';
 import { apiMode } from '../../app/data/api-client';
@@ -7,11 +8,7 @@ import { formatAmountNumber, parseMoney } from '../../app/domain/money';
 import type { FinanceCommand } from '../../app/domain/phase2-finance';
 import type { LedgerTransaction } from '../../app/models/index';
 import { Field } from '../../components/FormField';
-import {
-  TargetOptions,
-  SourceOptions,
-  TransactionFormFooter,
-} from './TransactionFormCore';
+import { SourceOptions, TransactionFormFooter } from './TransactionFormCore';
 import { failureMessage, getAvailableManualSources } from './wallet-helpers';
 import type { WorkflowProps } from './wallet-types';
 

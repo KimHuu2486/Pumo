@@ -51,19 +51,23 @@
   flex: 1 1 280px;
 }
 .account-page .account-method {
-  padding: 10px 0;
-  border-bottom: 1px solid var(--line);
+  padding: 6px 0;
 }
-.account-method:last-child {
-  border: 0;
-  padding-bottom: 0;
+.account-method + .account-method {
+  box-shadow: inset 0 1px var(--line);
+}
+.account-page .account-method > span,
+.account-page .account-method > .secondary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin: 0;
 }
 .account-method .secondary {
   color: var(--brand-text);
   border: none;
   background: transparent;
   padding: 4px 0;
-  min-height: 40px;
 }
 .account-page .security-actions {
   justify-content: flex-start;
@@ -114,10 +118,19 @@
   gap: 4px 0;
 }
 
+.meta-divider,
 .ledger-meta > span + span::before {
-  content: '·';
-  margin-inline: 8px;
-  color: var(--muted);
+  display: inline-block;
+  width: 1px;
+  height: 0.82em;
+  margin-inline: 0.45em;
+  vertical-align: -0.04em;
+  background-color: currentColor;
+  opacity: 0.45;
+  flex: none;
+}
+.ledger-meta > span + span::before {
+  content: '';
 }
 
 .ledger-row .ledger-amount {
@@ -722,9 +735,23 @@ div.empty-notice p {
     height: 18px;
     padding-inline: 4px;
   }
-  .history-filters label,
+  .history-filters .icon {
+    left: 9px;
+    width: 16px;
+    height: 16px;
+  }
+  .history-filters label {
+    flex: 1 1 auto;
+  }
+  .history-filters label:last-child {
+    flex-basis: 168px;
+  }
   .history-filters select,
   .history-filters #allocation-purpose {
+    min-width: 0;
+    font-size: 13px;
+    padding-left: 32px;
+    text-overflow: ellipsis;
     width: 100%;
     max-width: 100%;
   }

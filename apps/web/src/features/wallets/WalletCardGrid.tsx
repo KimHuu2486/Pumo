@@ -1,4 +1,5 @@
 /** Purpose: Render source, purpose, and archived wallet card grids with explicit props and callbacks. */
+import { MetaDivider } from '../../components/MetaDivider';
 import { type ReactNode, type JSX, type RefObject } from 'react';
 
 import { apiMode } from '../../app/data/api-client';
@@ -311,7 +312,8 @@ function PurposeIncome({
       <p className="purpose-details">
         {latest ? (
           <>
-            Gần nhất <strong>{formatMoney(latest.amount)}</strong> ·{' '}
+            Gần nhất <strong>{formatMoney(latest.amount)}</strong>
+            <MetaDivider />
             {formatDate(latest.occurredAt.slice(0, 10))}
           </>
         ) : (

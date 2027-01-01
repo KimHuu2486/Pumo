@@ -1,8 +1,9 @@
 /** Purpose: Render the Budgets tab hero summary, paced purpose budget list and active goal progress rings. */
-import type { CSSProperties, JSX, RefObject } from 'react';
+import { MetaDivider } from '../../components/MetaDivider';
+import { useState, type CSSProperties, type JSX, type RefObject } from 'react';
 import { budgetChip, getPaceRatio } from '../../app/domain/budget-pace';
 import {
-  formatDate,
+  formatBudgetPeriod,
   getScenarioDate,
   parseCalendarDate,
 } from '../../app/domain/dates';
@@ -50,6 +51,7 @@ export function PlanningBudgetsTab({
   onOpenMode,
   onQuickAllocate,
 }: PlanningBudgetsTabProps): JSX.Element {
+  const [expanded, setExpanded] = useState<string>();
   const today = getScenarioDate();
   const viewedPace = getPaceRatio(viewedPeriod, today);
   const daysRemaining =
@@ -93,9 +95,16 @@ export function PlanningBudgetsTab({
           note={
             <>
               <Icon name="calendar" />
-              {daysRemaining > 0 && !viewedPeriod.closed
-                ? `Còn ${daysRemaining} ngày · ${formatMoney(Math.round(totalRemaining / daysRemaining))} mỗi ngày`
-                : `${formatDate(viewedPeriod.start)} – ${formatDate(viewedPeriod.end)}`}
+              {daysRemaining > 0 && !viewedPeriod.closed ? (
+                <span>
+                  Còn {daysRemaining} ngày
+                  <MetaDivider />
+                  {formatMoney(Math.round(totalRemaining / daysRemaining))} mỗi
+                  ngày
+                </span>
+              ) : (
+                formatBudgetPeriod(viewedPeriod)
+              )}
             </>
           }
           first={['Tổng hạn mức', totalLimit]}
@@ -129,7 +138,10 @@ export function PlanningBudgetsTab({
                 onChange={
                   /** Update selected budget period. @param event Select change event. @returns No value. */ (
                     event,
-                  ) => onSelectPeriod(event.target.value)
+                  ) => {
+                    setExpanded(undefined);
+                    onSelectPeriod(event.target.value);
+                  }
                 }
               >
                 {ledger.periods.map(
@@ -137,7 +149,7 @@ export function PlanningBudgetsTab({
                     period,
                   ) => (
                     <option key={period.id} value={period.id}>
-                      {formatDate(period.start)} – {formatDate(period.end)}
+                      {formatBudgetPeriod(period)}
                     </option>
                   ),
                 )}
@@ -157,14 +169,34 @@ export function PlanningBudgetsTab({
                       ? { tone: 'bad', label: 'Vượt ngân sách' }
                       : budgetChip(budget.spent, budget.limit, viewedPace);
 
+                  const collapsible =
+                    current && purpose.active && budget.limit > 0;
+                  const open = expanded === purpose.id;
                   const isFocused = purpose.id === initialPurposeId;
                   const color = displayColor(purpose.color, activeTheme);
                   return (
                     <article
                       ref={isFocused ? focusedPurposeRef : undefined}
-                      className={`budget-row plan-row ${budget.status}${isFocused ? ' is-focused-target' : ''}`}
+                      className={`budget-row plan-row ${budget.status}${budget.over || budget.remaining >= 10000000 ? ' is-large-amount' : ''}${isFocused ? ' is-focused-target' : ''}`}
                       key={purpose.id}
+                      data-disclosure={
+                        collapsible ? (open ? 'open' : 'closed') : undefined
+                      }
                     >
+                      {collapsible && (
+                        <button
+                          type="button"
+                          className="plan-disclosure"
+                          aria-label={`Chi tiết ngân sách ${purpose.name}`}
+                          aria-expanded={open}
+                          onClick={
+                            /** Toggle the budget details on compact screens. @returns Nothing. */ () =>
+                              setExpanded(open ? undefined : purpose.id)
+                          }
+                        >
+                          <Icon name="down" />
+                        </button>
+                      )}
                       <div
                         className="plan-row-icon"
                         style={{ '--c': color } as CSSProperties}
@@ -205,7 +237,7 @@ export function PlanningBudgetsTab({
                               <strong>{formatMoney(budget.spent)}</strong> /{' '}
                               {formatMoney(budget.limit)}
                               <span>
-                                {Math.floor(
+                                {Math.round(
                                   (budget.spent * 100) / budget.limit,
                                 )}
                                 %
@@ -334,8 +366,9 @@ export function PlanningBudgetsTab({
                         </span>
                         {goal.used > 0 && (
                           <span className="plan-goal-breakdown">
-                            Đang giữ {formatMoney(goal.held)} · Đã chi{' '}
-                            {formatMoney(goal.used)}
+                            Đang giữ {formatMoney(goal.held)}
+                            <MetaDivider />
+                            Đã chi {formatMoney(goal.used)}
                           </span>
                         )}
                         <button

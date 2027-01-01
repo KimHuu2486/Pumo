@@ -398,26 +398,150 @@
   .plan-row-name .phase2-badge {
     grid-area: activity;
   }
-  .plan-row-body,
-  .plan-row-remaining,
-  .plan-row-sub {
+  .plan-row-body {
     margin-top: 8px;
   }
   .plan-row-actions {
     grid-area: actions;
     gap: 2px;
   }
+  .plan-row:has(.plan-row-remaining) {
+    grid-template-columns: 32px minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      'ic name amount actions'
+      'ic status sub actions'
+      'activity activity activity activity'
+      'body body body body';
+    column-gap: 6px;
+  }
+  .plan-row:not(:first-child) {
+    padding-top: 11px;
+  }
+  .plan-row:not(:last-child) {
+    padding-bottom: 11px;
+  }
+  .plan-row:has(.plan-row-remaining) .plan-row-icon {
+    width: 32px;
+    height: 32px;
+  }
   .plan-row-remaining {
-    grid-column: 1 / -1;
-    grid-row: 5;
+    grid-area: amount;
+    text-align: right;
+    margin: 0;
+    font-size: 14px;
+    max-width: 36cqi;
+    align-self: end;
+  }
+  .plan-row .plan-row-sub {
+    grid-area: sub;
+    margin: 0;
+    text-align: right;
+    align-self: start;
+  }
+  .plan-row .plan-row-name h3 {
+    font-size: 14px;
+    line-height: 20px;
+    align-self: end;
+  }
+  .plan-row .plan-row-name .chip {
+    margin: 0;
+    padding: 0;
+    background: none;
+    font-size: 12px;
+    line-height: 16px;
+    align-self: start;
+  }
+  .plan-row-body {
+    gap: 5px;
+  }
+  .plan-row.is-large-amount:not([data-disclosure]) {
+    grid-template-areas:
+      'ic name name actions'
+      'ic status status actions'
+      'activity activity activity activity'
+      'amount amount sub sub'
+      'body body body body';
+    grid-template-columns: 32px minmax(0, 1fr) auto auto;
+  }
+  .is-large-amount .plan-row-remaining {
+    max-width: none;
     text-align: left;
   }
-  .plan-row-remaining:has(+ .plan-row-sub) {
-    grid-column-end: 3;
+  .is-large-amount .plan-row-sub {
+    align-self: center;
   }
-  .plan-row-sub {
-    grid-column: 3;
-    grid-row: 5;
+}
+.plan-disclosure {
+  display: none;
+}
+@container (max-width: 639px) {
+  .plan-row[data-disclosure] {
+    grid-template-columns: 32px minmax(0, 1fr) auto 18px;
+    grid-template-areas:
+      'ic name amount arrow'
+      'ic name sub arrow'
+      'body body body body'
+      'status status actions actions';
+    column-gap: 8px;
+    position: relative;
+  }
+  .plan-row[data-disclosure] .plan-row-name h3 {
+    align-self: center;
+  }
+  .plan-row[data-disclosure] .plan-row-remaining {
+    text-align: right;
+    max-width: 42cqi;
+    font-size: 15px;
+  }
+  .plan-row[data-disclosure] .plan-row-sub {
+    text-align: right;
+  }
+  .plan-row .plan-disclosure {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    position: absolute;
+    grid-area: 1 / 1 / 4 / -1;
+    inset: 0;
+    background: transparent;
+    padding: 0;
+    border: 0;
+    color: var(--muted);
+    cursor: pointer;
+    z-index: 1;
+  }
+  .plan-disclosure .icon {
+    position: absolute;
+    top: 10px;
+    width: 16px;
+    height: 16px;
+  }
+  .plan-disclosure[aria-expanded='false'] .icon {
+    transform: rotate(-90deg);
+  }
+  .plan-row[data-disclosure='open'] .plan-row-actions {
+    grid-column: 1 / -1;
+  }
+  .plan-row[data-disclosure='open'] .plan-row-name .chip {
+    grid-column: 1 / -1;
+    margin-right: 148px;
+  }
+  .plan-row[data-disclosure] .plan-row-actions {
+    margin-top: 10px;
+    justify-self: end;
+  }
+  .plan-row[data-disclosure] .plan-row-name .chip {
+    margin-top: 10px;
+    align-self: center;
+  }
+  .plan-row[data-disclosure] .budget-bar {
+    height: 5px;
+  }
+  .plan-row[data-disclosure='closed'] .chip,
+  .plan-row[data-disclosure='closed'] .plan-row-actions,
+  .plan-row[data-disclosure='closed'] .plan-row-usage,
+  .plan-row[data-disclosure='closed'] .budget-bar-pace {
+    display: none;
   }
 }
 @media (max-width: 600px) {

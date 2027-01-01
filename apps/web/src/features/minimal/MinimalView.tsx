@@ -1,4 +1,5 @@
 /** Purpose: Render the focused one-column Minimalist Mode workspace ("Pumo Tối giản"). */
+import { MetaDivider } from '../../components/MetaDivider';
 import { useMemo, useState } from 'react';
 import type { CSSProperties, FormEvent, JSX } from 'react';
 import {
@@ -360,7 +361,12 @@ export function MinimalView({
           <strong>{label}</strong>
           <small>
             <time dateTime={tx.occurredAt.slice(0, 10)}>{date}</time>
-            {subLabel && ` · ${subLabel}`}
+            {subLabel && (
+              <>
+                <MetaDivider />
+                {subLabel}
+              </>
+            )}
           </small>
         </span>
         <span className={`minimal-tx-amount${isIncome ? ' is-income' : ''}`}>

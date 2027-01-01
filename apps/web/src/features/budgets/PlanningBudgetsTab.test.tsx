@@ -84,7 +84,7 @@ describe(
         const text = host.textContent ?? '';
         expect(text).toContain('100%');
         expect(text).toContain('80.000\u00a0₫ trên 80.000\u00a0₫');
-        expect(text).toContain('Đang giữ 0\u00a0₫ · Đã chi 80.000\u00a0₫');
+        expect(text).toContain('Đang giữ 0\u00a0₫ Đã chi 80.000\u00a0₫');
         expect(text).toContain('2.250.000\u00a0₫ trên 5.000.000\u00a0₫');
         expect(text).not.toContain('Đang giữ 2.250.000');
       },

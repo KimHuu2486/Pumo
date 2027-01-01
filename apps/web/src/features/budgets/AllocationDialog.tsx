@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent, JSX } from 'react';
 import { apiMode } from '../../app/data/api-client';
-import { formatDate } from '../../app/domain/dates';
+import { formatBudgetPeriod } from '../../app/domain/dates';
 import { displayColor } from '../../app/domain/palette';
 import { getWalletIconName } from '../../app/domain/wallet-appearance';
 import { useActiveTheme } from '../../hooks/useActiveTheme';
@@ -224,9 +224,7 @@ export function AllocationDialog({
           <div>
             Chưa phân bổ<strong>{formatMoney(summary.unallocated)}</strong>
           </div>
-          <span>
-            Kỳ {formatDate(state.period.start)} – {formatDate(state.period.end)}
-          </span>
+          <span>{formatBudgetPeriod(state.period)}</span>
         </div>
         {!fixedTarget && (
           <fieldset className="allocation-wallets" id="allocation-purpose">

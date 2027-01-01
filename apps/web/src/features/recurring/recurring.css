@@ -1,0 +1,357 @@
+/* Purpose: Compact recurring payment disclosures and frequency controls. */
+.rc-tools,
+.rc-forecast,
+.rc-actions,
+.rc-kind,
+.rc-presets {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.rc-tools {
+  justify-content: space-between;
+  margin-bottom: 16px;
+  flex-direction: row-reverse;
+}
+.rc-tools .recurring-filters {
+  margin: 0;
+}
+.rc-forecast {
+  font-size: 14px;
+  color: var(--ink-2);
+}
+.rc-forecast b {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.rc-list {
+  --rc-inset: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 0 20px;
+}
+.rc-entry + .rc-entry {
+  border-top: 1px solid var(--line);
+}
+.rc-entry .rc-group {
+  font-size: 14px;
+  color: var(--ink-2);
+  margin: 16px 0 8px;
+  font-weight: 600;
+}
+.rc-entry .late,
+.rc-actions .rc-delete {
+  color: var(--neg);
+}
+.rc-summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  position: relative;
+  margin-inline: calc(-1 * var(--rc-inset));
+  padding: 14px calc(32px + var(--rc-inset)) 14px var(--rc-inset);
+}
+.rc-summary:has(button[aria-expanded='true']) {
+  background: var(--surface-2);
+  border-radius: 12px 12px 0 0;
+}
+.rc-entry:not(:has(.rc-group)):has(button[aria-expanded='true']) {
+  padding-top: 8px;
+}
+.rc-copy,
+.rc-value {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.rc-entry .rc-copy h2,
+.rc-value strong {
+  font-size: 16px;
+  color: var(--ink);
+  margin: 0;
+  line-height: 1.35;
+  font-weight: 600;
+}
+.rc-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.rc-value .money-positive,
+.rc-forecast .money-positive {
+  color: var(--pos);
+}
+.rc-value .rc-skipped {
+  color: var(--ink-2);
+  text-decoration: line-through;
+}
+.rc-copy button {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  cursor: pointer;
+  background: transparent;
+  color: var(--ink-2);
+  border-radius: 10px;
+}
+.rc-copy button[aria-expanded='false']:hover {
+  background: color-mix(in srgb, var(--brand-text) 4%, transparent);
+}
+.rc-copy .rc-arrow {
+  position: absolute;
+  top: 50%;
+  right: var(--rc-inset);
+  width: 16px;
+  height: 16px;
+  transform: translateY(-50%) rotate(-90deg);
+}
+.rc-copy button[aria-expanded='true'] .rc-arrow {
+  transform: translateY(-50%);
+  color: var(--brand-text);
+}
+.rc-actions,
+.rc-panel {
+  padding: 16px;
+  background: var(--surface-2);
+  margin: 0 calc(-1 * var(--rc-inset)) 10px;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 12px 12px;
+}
+.rc-panel > .phase2-form {
+  margin: 0;
+  gap: 12px;
+}
+.rc-panel {
+  padding-inline: var(--rc-inset);
+  container-type: inline-size;
+}
+.rc-panel .rc-confirm {
+  margin: 0;
+  padding: 0;
+}
+@container (min-width: 680px) {
+  .rc-panel > .phase2-form:has(> .rc-confirm) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .rc-panel > .phase2-form > * {
+    grid-column: 1 / -1;
+  }
+  .rc-panel > .phase2-form > .caption:has(+ .rc-confirm) {
+    grid-column: 1;
+  }
+  .rc-panel > .phase2-form > .caption + .rc-confirm {
+    grid-column: 2;
+  }
+}
+@container (max-width: 480px) {
+  .rc-panel .rc-confirm {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+    gap: 8px;
+  }
+  .rc-panel .rc-confirm button {
+    min-width: 0;
+    width: 100%;
+    padding-inline: 4px;
+    white-space: normal;
+  }
+}
+.rc-panel .dialog-lead,
+.rc-panel .caption {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ink-2);
+}
+.rc-actions {
+  justify-content: flex-end;
+  gap: 8px;
+}
+.rc-actions button {
+  padding: 6px 12px;
+  min-width: 0;
+  min-height: 40px;
+  font-size: 14px;
+}
+.rc-delete {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+.rc-kind,
+.rc-presets {
+  gap: 3px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  flex-wrap: nowrap;
+}
+.rc-kind {
+  grid-column: 1/-1;
+  grid-row: 1;
+}
+.rc-kind button,
+.rc-presets button {
+  flex: 1;
+  min-height: 38px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 14px;
+  border-radius: 9px;
+  padding: 4px 0;
+  cursor: pointer;
+}
+.rc-form button[aria-pressed='true'] {
+  background: var(--surface);
+  color: var(--brand-text);
+  border-color: var(--line);
+  font-weight: 600;
+}
+.rc-custom,
+.rc-form .phase2-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.rc-form .phase2-fields > :last-child {
+  grid-column: 1/-1;
+}
+.rc-form.phase2-form {
+  gap: 14px;
+}
+.rc-form .caption {
+  margin: 0;
+}
+@media (max-width: 700px) {
+  .rc-tools {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+    margin-bottom: 12px;
+  }
+  .rc-forecast {
+    justify-content: space-between;
+    font-size: 13px;
+    gap: 6px;
+  }
+  .rc-list {
+    --rc-inset: 12px;
+    padding: 0 14px;
+  }
+  .rc-summary {
+    padding: 12px calc(22px + var(--rc-inset)) 12px var(--rc-inset);
+    gap: 9px;
+  }
+  .rc-copy,
+  .rc-value {
+    font-size: 12px;
+  }
+  .rc-entry .rc-copy h2,
+  .rc-value strong {
+    font-size: 15px;
+  }
+  .rc-value {
+    max-width: 40vw;
+  }
+  .rc-actions,
+  .rc-panel {
+    padding: 12px;
+    margin-bottom: 8px;
+  }
+  .rc-actions {
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .rc-actions button {
+    padding: 5px 8px;
+    font-size: 13px;
+  }
+  .rc-presets button {
+    font-size: 12px;
+  }
+  .rc-form .phase2-fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+}
+
+.rc-picker {
+  display: flex;
+  align-items: center;
+  position: relative;
+  min-width: 0;
+}
+.rc-picker > svg {
+  position: absolute;
+  left: 13px;
+  width: 17px;
+  height: 17px;
+  pointer-events: none;
+  color: var(--brand-text);
+  z-index: 1;
+}
+.rc-form .rc-picker select {
+  padding-left: 38px;
+  width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.rc-panel .dialog-segmented {
+  margin: 0;
+}
+@media (max-width: 380px) {
+  .rc-panel .dialog-segmented button {
+    white-space: normal;
+    font-size: 12px;
+    padding: 5px;
+  }
+  .rc-actions button {
+    padding: 4px;
+    font-size: 12px;
+  }
+  .rc-presets button {
+    font-size: 11px;
+  }
+  .rc-summary .ledger-icon {
+    width: 30px;
+    height: 30px;
+  }
+}
+
+.phase2-fields.rc-payment {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.rc-payment .rc-wallet {
+  min-width: 0;
+  align-self: end;
+}
+.rc-payment .rc-wallet select {
+  width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+@media (max-width: 700px) {
+  .phase2-fields.rc-payment {
+    gap: 12px 8px;
+  }
+  .rc-payment .rc-wallet label {
+    font-size: 13px;
+  }
+  .rc-payment .rc-wallet select {
+    padding-inline: 10px;
+  }
+  .rc-payment > :not(.rc-wallet) {
+    grid-column: 1 / -1;
+  }
+}

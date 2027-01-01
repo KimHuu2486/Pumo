@@ -1,6 +1,6 @@
 /** Purpose: Show source assets or the current period's expense envelopes above the wallet list. */
 import type { JSX, ReactNode } from 'react';
-import { formatDate } from '../../app/domain/dates';
+import { formatBudgetPeriod } from '../../app/domain/dates';
 import { formatMoney } from '../../app/domain/money';
 import type { getLedgerSummary } from '../../app/domain/phase2-selectors';
 import type { LedgerState } from '../../app/models/index';
@@ -34,7 +34,7 @@ export function WalletTotals({
         spending && (
           <>
             <Icon name="calendar" />
-            {formatDate(period.start)} – {formatDate(period.end)}
+            {formatBudgetPeriod(period)}
           </>
         )
       }

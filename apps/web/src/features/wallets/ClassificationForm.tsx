@@ -1,4 +1,6 @@
 /** Purpose: Render the pending synced transaction classification and transfer-pairing form. */
+import { MetaDivider } from '../../components/MetaDivider';
+import { TargetOptions } from '../../components/TargetOptions';
 import { useState } from 'react';
 import type { ChangeEvent, FormEvent, JSX } from 'react';
 import { apiMode } from '../../app/data/api-client';
@@ -11,7 +13,6 @@ import type { FinanceCommand } from '../../app/domain/phase2-finance';
 import { getLedgerSourceBalance } from '../../app/domain/phase2-selectors';
 import type { LedgerTransaction } from '../../app/models/index';
 import { formatDate } from '../../app/domain/dates';
-import { TargetOptions } from './TransactionFormCore';
 import { Field } from '../../components/FormField';
 import { EMPTY_SOURCE_LABEL, failureMessage } from './wallet-helpers';
 import type { WorkflowProps } from './wallet-types';
@@ -371,9 +372,9 @@ export function ClassificationForm({
                 {transaction.type === 'income' ? 'Khoản thu' : 'Khoản chi'}
               </span>
               <span>
-                {[currentSource?.name, occurredDateLabel]
-                  .filter(Boolean)
-                  .join(' · ')}
+                {currentSource?.name}
+                {currentSource?.name && occurredDateLabel && <MetaDivider />}
+                {occurredDateLabel}
               </span>
             </div>
             <strong
@@ -472,7 +473,6 @@ export function ClassificationForm({
               <TargetOptions
                 purposes={activePurposes}
                 goals={hasGoals ? activeGoals : []}
-                showGoalBalance={false}
               />
             )}
             {mode === 'manual' &&

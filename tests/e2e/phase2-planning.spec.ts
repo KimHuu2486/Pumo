@@ -57,6 +57,21 @@ async function recurringInputs({ page }: { page: Page }): Promise<void> {
     .getByRole('dialog')
     .getByRole('tab', { name: 'Ghi giao dịch mới', exact: true })
     .click();
+  await expect(internet.getByLabel('Loại giao dịch')).toHaveCount(0);
+  const targets = internet.locator('select.transaction-target');
+  const source = internet.getByLabel('Ví nguồn', { exact: true });
+  await expect(source).toBeVisible();
+  await expect(targets).toBeVisible();
+  expect((await source.boundingBox())!.y).toBeCloseTo(
+    (await targets.boundingBox())!.y,
+    0,
+  );
+  await expect(targets.locator('optgroup[label="Mục đích chi"]')).toHaveCount(
+    1,
+  );
+  await expect(
+    targets.locator('optgroup[label="Quỹ mục tiêu"] option').first(),
+  ).toHaveText('Quỹ dự phòng');
   await page.getByLabel('Số tiền', { exact: true }).fill('12000');
   await page
     .getByRole('button', { name: 'Lưu giao dịch', exact: true })
@@ -69,6 +84,11 @@ async function recurringInputs({ page }: { page: Page }): Promise<void> {
     purposeId: occurrence.targetId,
   });
   expect(saved.manualUsage['2026-11-11']).toBe(1);
+  await page.getByRole('tab', { name: 'Lịch sử kỳ', exact: true }).click();
+  await expect(internet).toContainText('−12.000');
+  await expect(internet).not.toContainText('150.000');
+  await internet.getByRole('button', { name: 'Chi tiết', exact: true }).click();
+  await expect(internet).toContainText('150.000');
   await page.reload();
   expect(
     (await readOwnerLedger(page)).occurrences.find(
@@ -395,12 +415,23 @@ test(
       name: '+ Phân bổ',
       exact: true,
     });
+    const toggle = row.getByRole('button', {
+      name: 'Chi tiết ngân sách Nhà ở & Hóa đơn',
+    });
+    await expect(row).toBeVisible();
+    if (await toggle.isVisible()) {
+      await expect(allocate).toBeHidden();
+      await toggle.click();
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    } else {
+      await expect(allocate).toBeVisible();
+      const icon = await row.locator('.plan-row-icon').boundingBox();
+      const button = await allocate.boundingBox();
+      expect(
+        Math.abs(icon!.y + icon!.height / 2 - button!.y - button!.height / 2),
+      ).toBeLessThan(3);
+    }
     await expect(allocate).toBeVisible();
-    const icon = await row.locator('.plan-row-icon').boundingBox();
-    const button = await allocate.boundingBox();
-    expect(
-      Math.abs(icon!.y + icon!.height / 2 - button!.y - button!.height / 2),
-    ).toBeLessThan(3);
     await allocate.click();
     const dialog = page.getByRole('dialog', { name: 'Phân bổ ngân sách' });
     await expect(
@@ -421,7 +452,7 @@ test(
       .locator('.allocation-record')
       .filter({ hasText: '150.000' });
     await entry.locator('summary').click();
-    await expect(entry.locator('dd').first()).toContainText('01/11/2026');
+    await expect(entry.locator('dd').first()).toContainText('Tháng 11/2026');
     await expect(entry).toContainText('Bổ sung');
   },
 );
