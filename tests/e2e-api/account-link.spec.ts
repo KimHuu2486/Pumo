@@ -12,6 +12,7 @@ test(
     await resetMockAndClock(page, 'seeded');
     let original: Record<string, unknown> = {};
     const email = 'member@example.com';
+    const delivery = Promise.withResolvers<void>();
     await page.route(
       '**/identity/profile',
       /** Model a Zalo-only user. @param route Profile request. @returns Completion. */ async (
@@ -43,6 +44,7 @@ test(
         route,
       ) => {
         expect(route.request().postDataJSON()).toEqual({ email });
+        await delivery.promise;
         await route.fulfill({ status: 204 });
       },
     );
@@ -127,6 +129,16 @@ test(
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Email', { exact: true }).fill(email);
     await dialog.getByRole('button', { name: 'Gửi mã' }).click();
+    try {
+      await expect(dialog.getByLabel('Email', { exact: true })).toBeDisabled();
+      await expect(
+        dialog.getByRole('button', { name: 'Đóng', exact: true }),
+      ).toBeDisabled();
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeVisible();
+    } finally {
+      delivery.resolve();
+    }
     await dialog.getByLabel('Mã xác minh').fill('012345');
     await dialog.locator('#link-password').fill('TestExample!26');
     await dialog.locator('#link-repeat').fill('TestExample!26');

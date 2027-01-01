@@ -1055,6 +1055,7 @@ export function AccountPage({
             linkDialog === 'google' ? 'Liên kết Google' : 'Thêm email khôi phục'
           }
           onClose={closeLink}
+          dismissDisabled={pending}
         >
           {error && (
             <p role="alert" className="error-banner">
@@ -1079,6 +1080,7 @@ export function AccountPage({
                       type="email"
                       required
                       autoComplete="email"
+                      disabled={pending}
                       value={emailDraft}
                       onChange={
                         /** Edit email. @param e Input event. @returns Nothing. */ (
