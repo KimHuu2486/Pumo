@@ -124,7 +124,7 @@ function routeGroupingAndTransitions(): void {
 }
 
 it(
-  'avoids WebKit snapshots only for navigation involving recurring screens',
+  'avoids WebKit snapshots only for navigation involving recurring screens or reports',
   checkWebKitRoutes,
 );
 /** Verify the fallback without disabling unrelated page animations. @returns Nothing. */
@@ -132,7 +132,7 @@ function checkWebKitRoutes(): void {
   const supports = vi.fn().mockReturnValue(true);
   vi.stubGlobal('CSS', { supports });
   try {
-    for (const path of ['/recurring', '/recurring/history']) {
+    for (const path of ['/reports', '/recurring', '/recurring/history']) {
       expect(shouldSkipViewTransition('/wallets/transactions', path)).toBe(
         true,
       );
@@ -140,7 +140,9 @@ function checkWebKitRoutes(): void {
     }
     expect(supports).toHaveBeenCalledWith('-webkit-nbsp-mode', 'space');
     expect(shouldSkipViewTransition('/overview', '/budgets')).toBe(false);
+    expect(shouldSkipViewTransition('/reports', '/reports')).toBe(true);
     supports.mockReturnValue(false);
+    expect(shouldSkipViewTransition('/overview', '/reports')).toBe(false);
     expect(shouldSkipViewTransition('/overview', '/recurring')).toBe(false);
   } finally {
     vi.unstubAllGlobals();

@@ -161,6 +161,9 @@ async function reportBreakdownDrilldownAndLegacyFilter({
 
   // 3. Go to Reports and drill down into Goal slice
   await page.goto('./#/reports');
+  await expect(page.locator('.report-views')).toBeAttached();
+  if (await page.locator('.report-views').isVisible())
+    await page.getByRole('button', { name: 'Cơ cấu chi', exact: true }).click();
   await page
     .locator('.composition-legend button')
     .filter({ hasText: 'Quỹ dự phòng' })
@@ -178,6 +181,9 @@ async function reportBreakdownDrilldownAndLegacyFilter({
 
   // 4. Drill down into Unclassified slice -> purposeId=unassigned&type=expense, no classification=
   await page.goto('./#/reports');
+  await expect(page.locator('.report-views')).toBeAttached();
+  if (await page.locator('.report-views').isVisible())
+    await page.getByRole('button', { name: 'Cơ cấu chi', exact: true }).click();
   await page
     .locator('.composition-legend button')
     .filter({ hasText: 'Chưa phân loại' })

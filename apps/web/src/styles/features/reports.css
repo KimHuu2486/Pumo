@@ -1,9 +1,150 @@
 /* Purpose: Align income, spending, report inspection, and category breakdown across viewport sizes. */
 .reports-page .report-summary {
-  padding: clamp(18px, 2vw, 28px);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-dialog);
+  container-type: inline-size;
+  padding: 0;
+  background: none;
+  border: 0;
+}
+.report-summary .balance-details a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: inherit;
+  text-decoration: none;
+}
+.report-summary .balance-details a:hover {
+  text-decoration: underline;
+}
+.report-summary .balance-details .icon {
+  width: 15px;
+  height: 15px;
+}
+.report-summary .report-ratio {
+  grid-column: 1/-1;
+  margin: 0;
+}
+.report-summary .report-ratio > div {
+  background: #ffffff32;
+}
+.report-summary .report-ratio span {
+  background: #8aefbf;
+  height: 6px;
+}
+.report-summary .report-ratio[data-deficit='true'] span {
+  background: #ffc18f;
+}
+.report-summary .report-ratio :is(p, strong) {
+  color: white;
+}
+.reports-page .report-insights {
+  margin-bottom: var(--gap-section);
+}
+.report-insights summary {
+  cursor: pointer;
+}
+.report-insights summary::-webkit-details-marker {
+  display: none;
+}
+.report-insights dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(148px, 1fr));
+  gap: 16px;
+  margin: 18px 0 0;
+}
+.report-insights dt {
+  font-size: 13px;
+  color: var(--muted);
+}
+.report-insights dd {
+  font-size: 17px;
+  font-weight: 600;
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+.report-peaks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+  gap: 12px;
+  margin-top: 18px;
+}
+.report-peaks a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.report-peaks a {
+  padding: 12px 14px;
+  text-decoration: none;
+  background: var(--paper);
+  color: var(--ink-2);
+  border-radius: 10px;
+}
+.report-peaks b {
+  color: var(--brand-text);
+}
+.report-peaks a:hover {
+  background: var(--brand-soft);
+}
+
+.report-presets {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.report-presets button[aria-pressed='true'] {
+  background: var(--brand-soft);
+  color: var(--brand-text);
+  border-color: var(--brand);
+}
+.reports-page .report-sources {
+  width: 100%;
+  margin-top: 12px;
+  display: flex;
+}
+.report-sources button {
+  white-space: nowrap;
+  flex: 1;
+}
+.reports-page .composition-card .donut-svg {
+  height: 168px;
+  margin: 6px auto;
+}
+@container (max-width:440px) {
+  .report-flow-head .overview-switch {
+    display: flex;
+    width: 100%;
+  }
+  .report-flow-head .overview-switch button {
+    flex: auto;
+    padding-inline: 4px;
+    white-space: nowrap;
+  }
+}
+@media (max-width: 600px) {
+  .report-insights dl,
+  .report-presets {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .report-insights dl > div:nth-child(3) {
+    order: 1;
+    grid-column: 1/-1;
+  }
+  .report-peaks {
+    gap: 6px;
+  }
+  .report-peaks a {
+    font-size: 13px;
+    padding: 10px;
+  }
+  .report-summary .balance-summary {
+    padding: 16px;
+    gap: 14px;
+  }
 }
 .report-ratio {
   display: flex;
@@ -391,5 +532,75 @@
     .report-charts:not(:has(.cashflow-data[open]))
     .composition-card {
     align-self: stretch;
+  }
+}
+
+.report-views {
+  display: none;
+}
+@media (max-width: 1279px) {
+  .report-views {
+    display: flex;
+    gap: 24px;
+    border-bottom: 1px solid var(--line);
+    margin: 0 0 14px;
+  }
+  .report-views button {
+    flex: 1;
+    background: transparent;
+    border: 0;
+    padding: 10px 0;
+    border-radius: 0;
+    border-bottom: 2px solid transparent;
+    color: var(--muted);
+    font-weight: 550;
+    cursor: pointer;
+  }
+  .report-views button[aria-pressed='true'] {
+    border-color: var(--brand);
+    color: var(--brand-text);
+  }
+  .reports-page .report-charts[data-composition='true'] .cashflow-panel,
+  .reports-page .report-charts[data-composition='false'] .composition-card,
+  .reports-page .report-charts :is(.composition-card, .report-flow-head) h2 {
+    display: none;
+  }
+  .reports-page .report-sources {
+    margin-top: 0;
+  }
+  .reports-page .report-flow-head .overview-switch {
+    width: 100%;
+    display: flex;
+  }
+  .reports-page .report-flow-head button {
+    flex: auto;
+  }
+}
+@media (max-width: 600px) {
+  .reports-page .balance-main {
+    text-align: center;
+  }
+  .reports-page .balance-main .money-hero-value {
+    justify-content: center;
+  }
+  .reports-page .balance-details {
+    text-align: center;
+  }
+  .reports-page .balance-details a {
+    min-height: 28px;
+  }
+  .reports-page .balance-details {
+    padding-top: 8px;
+  }
+  .reports-page .report-ratio {
+    text-align: center;
+    gap: 6px;
+  }
+  .reports-page .balance-summary {
+    gap: 10px;
+  }
+  .reports-page .page-actions-mobile .range-pill-button {
+    width: 100%;
+    justify-content: space-between;
   }
 }

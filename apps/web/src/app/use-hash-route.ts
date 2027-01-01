@@ -37,10 +37,12 @@ export function shouldSkipViewTransition(
   nextPath: string,
   query?: URLSearchParams,
 ): boolean {
-  // WebKit can crash while snapshotting the recurring list. Its proprietary
+  // WebKit can crash while snapshotting recurring lists and reports. Its proprietary
   // CSS property distinguishes it from Chromium, which also reports AppleWebKit.
   if (
-    (getRouteGroup(nextPath) === 'recurring' ||
+    (nextPath === '/reports' ||
+      previousPath === '/reports' ||
+      getRouteGroup(nextPath) === 'recurring' ||
       getRouteGroup(previousPath) === 'recurring') &&
     globalThis.CSS?.supports?.('-webkit-nbsp-mode', 'space')
   )

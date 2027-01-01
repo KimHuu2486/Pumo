@@ -7,8 +7,8 @@ interface BalanceSummaryProps {
   label: string;
   amount: number;
   note?: ReactNode;
-  first: [string, number];
-  second: [string, number];
+  first: [ReactNode, number];
+  second: [ReactNode, number];
   children?: ReactNode;
 }
 
