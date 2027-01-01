@@ -58,12 +58,6 @@ export function serverParts(
 
   return [...merged.values()];
 }
-export type Part = {
-  purposeId: string;
-  goalId?: string;
-  name: string;
-  amount: number;
-};
 /** Match calendar months or use the preceding equal number of days. @param from First date. @param to Last date. @returns Suggested comparison. */
 export function previousRange(from: string, to: string) {
   const end = addCalendarDays(from, -1);
@@ -79,37 +73,7 @@ export function previousRange(from: string, to: string) {
     to: end < MIN_REPORT_DATE ? MIN_REPORT_DATE : end,
   };
 }
-/** Include categories absent from either period. @param current Selected groups. @param previous Reference groups. @returns Signed changes sorted by magnitude. */
-export function deltas(current: Part[], previous: Part[]) {
-  const groups = new Map<
-    string,
-    { name: string; amount: number; prior: number; now: number }
-  >();
-  for (const part of previous)
-    groups.set(part.goalId ?? part.purposeId, {
-      name: part.name,
-      amount: -part.amount,
-      prior: part.amount,
-      now: 0,
-    });
-  for (const part of current) {
-    const key = part.goalId ?? part.purposeId;
-    groups.set(key, {
-      name: part.name,
-      amount: part.amount + (groups.get(key)?.amount ?? 0),
-      prior: groups.get(key)?.prior ?? 0,
-      now: part.amount,
-    });
-  }
-  return [...groups].sort(
-    /** Prioritize large movements. @param a First group. @param b Second group. @returns Magnitude order. */ (
-      a,
-      b,
-    ) => Math.abs(b[1].amount) - Math.abs(a[1].amount),
-  );
-}
 export interface ReportTotals {
-  parts?: Part[];
   income: number;
   expense: number;
 }

@@ -163,55 +163,6 @@ describe(
     );
 
     it(
-      'keeps daily totals when grouping by week or month and links to source wallets',
-      /** Verify mode changes on the November fixture. @returns Nothing. */ () => {
-        const ledger = createPhase2Ledger();
-        act(
-          /** Mount the report. @returns Nothing. */ () => {
-            root.render(
-              <ReportsPage
-                state={ledger}
-                query={new URLSearchParams('from=2026-11-01&to=2026-11-11')}
-                phase2
-              />,
-            );
-          },
-        );
-        const modes = container.querySelectorAll<HTMLButtonElement>(
-          '.report-flow-head button',
-        );
-        act(
-          /** Group by calendar week. @returns Nothing. */ () =>
-            modes[1]!.click(),
-        );
-        expect(
-          container.querySelectorAll('.interval-plot button'),
-        ).toHaveLength(3);
-        act(/** Group by month. @returns Nothing. */ () => modes[2]!.click());
-        expect(
-          container.querySelectorAll('.interval-plot button'),
-        ).toHaveLength(1);
-        expect(
-          container.querySelector('.interval-readout')?.textContent,
-        ).toContain('1.945.000');
-        act(
-          /** Switch to source wallets. @returns Nothing. */ () =>
-            container
-              .querySelector<HTMLButtonElement>(
-                '.report-sources button:last-child',
-              )!
-              .click(),
-        );
-        expect(
-          container.querySelector('[data-slice-kind="source"]')?.textContent,
-        ).toContain('1.330.000');
-        expect(
-          container.querySelector('#compare-to')?.getAttribute('value'),
-        ).toBe('2026-10-31');
-      },
-    );
-
-    it(
       'suppresses partial figures until a failed aggregate succeeds on retry',
       /** Exercise network recovery. @returns Settled UI assertions. */ async () => {
         const ledger = buildCappedLedger();

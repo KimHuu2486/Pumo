@@ -296,25 +296,6 @@ describe(
 
         const alert = container.querySelector('[role="alert"]');
         expect(alert?.textContent).toContain('Không thể kết nối máy chủ.');
-        act(
-          /** Open the reference date fields. @returns Nothing. */ () =>
-            container
-              .querySelector<HTMLButtonElement>('.compare-tools button')!
-              .click(),
-        );
-        act(
-          /** Leave the failed request unchanged. @returns Nothing. */ () =>
-            container
-              .querySelector<HTMLButtonElement>(
-                '.comparison-actions .text-button',
-              )!
-              .click(),
-        );
-        expect(
-          container.querySelector('[role="alert"]')?.textContent,
-        ).toContain('Không thể kết nối máy chủ.');
-        expect(container.textContent).not.toContain('Đang tổng hợp');
-        expect(fetchLedgerReportMock).toHaveBeenCalledTimes(1);
         expect(container.querySelector('.phase2-summary')).toBeNull();
       },
     );
@@ -323,7 +304,6 @@ describe(
       'fetches server totals when the snapshot flags the cap with fewer than 5,000 rows',
       /** Verifies the cap flag overrides a short local list. @returns Promise settling after assertions. */ async () => {
         const ledger = buildLedgerWithCount(10);
-
         ledger.hitEntryCap = true;
         fetchLedgerReportMock.mockResolvedValue([]);
 
@@ -354,13 +334,6 @@ describe(
             undefined,
         );
         const ledger = buildLedgerWithCount(10);
-        ledger.transactions.push({
-          ...ledger.transactions[0]!,
-          id: 'prior',
-          sequence: 11,
-          occurredAt: '2026-10-30T09:00:00+07:00',
-          amount: 8000,
-        });
 
         await act(
           /** Renders uncapped ReportComparison. @returns No value. */ () => {
@@ -381,16 +354,14 @@ describe(
         expect(fetchLedgerReportMock).not.toHaveBeenCalled();
         const summary = container.querySelector('.phase2-summary');
         expect(summary?.textContent).toContain('10.000');
-        expect(summary?.textContent).toContain('8.000');
-        expect(summary?.textContent).toContain('+2.000');
         await submitComparison(container, {
-          from: '2026-10-01',
-          to: '2026-10-15',
+          from: '2026-11-01',
+          to: '2026-11-11',
         });
         expect(
-          container.querySelector('.compare-empty')?.textContent,
-        ).toContain('chưa có giao dịch');
-        expect(container.querySelector('.compare-change')).toBeNull();
+          container.querySelector('[role="alert"]')?.textContent,
+        ).toContain('khác kỳ đang xem');
+        expect(container.querySelector('.comparison-results')).toBeNull();
       },
     );
 

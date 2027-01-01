@@ -23,6 +23,49 @@ test.describe(
     );
 
     test(
+      'overview shortcuts and deferred installation in settings',
+      /** Check desktop and mobile mode switching and a deferred install prompt. @param fixtures Browser fixture. @returns Verified controls. */ async ({
+        page,
+      }) => {
+        await expect(page.locator('.overview-hero')).not.toContainText(
+          /Chi (tăng|giảm|không đổi).*so với/,
+        );
+        const minimal = page.getByRole('button', {
+          name: 'Chuyển sang giao diện tối giản',
+        });
+        await expect(minimal).toHaveCount(1);
+        await minimal.click();
+        await page.locator('html[data-ui-mode="minimal"]').waitFor();
+        await page
+          .getByRole('button', { name: /Đầy đủ|đầy đủ/ })
+          .first()
+          .click();
+        await page.evaluate(
+          /** Simulate an installation event before settings loads. @returns Nothing. */ () => {
+            Object.defineProperty(navigator, 'install', { value: undefined });
+            window.dispatchEvent(
+              Object.assign(new Event('beforeinstallprompt'), {
+                prompt:
+                  /** Record a click without installing. @returns Completed prompt. */ async () => {
+                    document.body.dataset.installPrompt = 'opened';
+                  },
+                userChoice: Promise.resolve({ outcome: 'dismissed' }),
+              }),
+            );
+          },
+        );
+        const install = page.getByRole('button', { name: 'Cài ứng dụng Pumo' });
+        await page.locator('.account-button:visible').click();
+        await expect(install).toHaveCount(0);
+        await page.locator('a[href="#/settings"]:visible').first().click();
+        await install.click();
+        await expect(page.locator('body')).toHaveAttribute(
+          'data-install-prompt',
+          'opened',
+        );
+      },
+    );
+    test(
       'theme shortcut persists and reflects the resolved theme',
       /** Verify all palette transitions and a reload. @param args Browser fixtures. @returns Completion. */ async ({
         page,

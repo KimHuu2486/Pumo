@@ -8,6 +8,7 @@ import { EmailPreferences } from './EmailPreferences';
 import { TelegramPumiCard } from './TelegramPumiCard';
 import { ZaloPumiCard } from './ZaloPumiCard';
 import pumi from '../../assets/pumi-card.png';
+import { InstallAppButton } from '../../components/InstallAppButton';
 import { PageHeader } from '../../components/FeatureUI';
 import { usePageChrome } from '../../components/page-chrome-context';
 
@@ -180,6 +181,7 @@ export function SettingsPage({
               }
               onChange={setReducedMotion}
             />
+            <InstallAppButton />
           </section>
           {!mobile && (
             <section className="settings-card pumi-settings">

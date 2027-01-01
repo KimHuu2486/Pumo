@@ -1,10 +1,7 @@
 /** Purpose: Render date-scoped financial reports, interactive summary KPIs and history drill-down. */
 import { useCallback, useMemo, useState } from 'react';
 import type { JSX } from 'react';
-import {
-  getLatestReportDate,
-  formatBudgetPeriod,
-} from '../../app/domain/dates';
+import { getLatestReportDate, formatDate } from '../../app/domain/dates';
 
 import {
   getDefaultReportRange,
@@ -16,8 +13,11 @@ import type { FinancialSnapshot as PrototypeState } from '../../app/models/index
 import { Icon } from '../../components/Button';
 import { PageHeader } from '../../components/FeatureUI';
 import { BalanceSummary } from '../../components/BalanceSummary';
+import { usePumiPanel } from '../pumi/pumi-panel-context';
+import { retained } from './report-analysis';
+import { previousRange } from './report-metrics';
+import { formatMoney } from '../../app/domain/money';
 
-import { ReportInsights } from './ReportInsights';
 import { CashflowChart } from './CashflowChart';
 import {
   ExpenseBreakdown,
@@ -28,6 +28,12 @@ import { serverParts, sumServerReportGroups } from './report-metrics';
 import { ReportRangeDialog } from './ReportRangeDialog';
 import { useServerReport } from './use-server-report';
 
+/** Describe the direction of change. @param delta Signed VND difference. @returns Localized phrase. */
+function change(delta: number) {
+  return delta === 0
+    ? 'không đổi'
+    : (delta > 0 ? 'tăng ' : 'giảm ') + formatMoney(Math.abs(delta));
+}
 interface ReportsProps {
   phase2?: boolean;
   state: PrototypeState;
@@ -43,8 +49,8 @@ export function ReportsPage({
   query,
   phase2 = false,
 }: ReportsProps): JSX.Element {
-  const [composition, setComposition] = useState(false);
   const [rangeOpen, setRangeOpen] = useState(false);
+  const pumi = usePumiPanel();
   const defaults = getDefaultReportRange(state);
   let from = query.get('from') ?? defaults.from;
   let to = query.get('to') ?? defaults.to;
@@ -86,6 +92,11 @@ export function ReportsPage({
     },
     [hitEntryCap, activeGroups, state, localReport],
   );
+  const prior = previousRange(from, to);
+  const previous =
+    !hitEntryCap && prior.to < from ? getReport(state, prior) : null;
+  const hasPrior = previous && (previous.income > 0 || previous.expense > 0);
+  const difference = previous ? report.net - previous.net : 0;
   const share =
     report.income > 0
       ? new Intl.NumberFormat('vi-VN', {
@@ -115,8 +126,7 @@ export function ReportsPage({
    */
   function selectBreakdown(slice: ExpenseBreakdownSlice): void {
     const params = new URLSearchParams({ from, to, type: 'expense' });
-    if (slice.kind === 'source' && slice.id) params.set('sourceId', slice.id);
-    else if (slice.kind === 'purpose' && slice.id) {
+    if (slice.kind === 'purpose' && slice.id) {
       params.set('purposeId', slice.id);
     } else if (slice.kind === 'goal' && slice.id) {
       params.set('goalId', slice.id);
@@ -154,7 +164,9 @@ export function ReportsPage({
             aria-label="Chọn khoảng ngày báo cáo"
           >
             <Icon name="calendar" />
-            <span>{formatBudgetPeriod({ start: from, end: to })}</span>
+            <span>
+              {formatDate(from)} – {formatDate(to)}
+            </span>
             <Icon name="down" />
           </button>
         }
@@ -176,57 +188,60 @@ export function ReportsPage({
       ) : loadingServer ? (
         <p role="status">Đang tải báo cáo…</p>
       ) : (
-        !emptyPeriod && (
-          <section
-            className="report-summary"
-            aria-label="Tổng thu chi trong kỳ"
-          >
-            <BalanceSummary
-              label={report.net < 0 ? 'Chi vượt thu' : 'Còn lại sau chi tiêu'}
-              amount={Math.abs(report.net)}
-              note={report.income === 0 ? 'Chưa có thu nhập' : null}
-              first={[
-                <a
-                  key="income"
-                  aria-label="Xem giao dịch thu"
-                  href={drillHref('income')}
+        <section className="report-summary" aria-label="Tổng thu chi trong kỳ">
+          <BalanceSummary
+            label={report.net < 0 ? 'Chi vượt thu' : 'Dư trong kỳ'}
+            amount={Math.abs(report.net)}
+            first={[
+              'Tổng thu',
+              report.income,
+              drillHref('income'),
+              'Xem giao dịch thu',
+            ]}
+            second={[
+              'Tổng chi',
+              report.expense,
+              drillHref('expense'),
+              'Xem giao dịch chi',
+            ]}
+            note={
+              share ? (
+                <span className="report-ratio">
+                  Đã chi {share} thu nhập
+                  {report.net >= 0
+                    ? ' · Dư ' + retained(report.income, report.expense)
+                    : ''}
+                </span>
+              ) : report.expense ? (
+                'Chưa ghi nhận thu nhập'
+              ) : undefined
+            }
+          />
+          {!emptyPeriod && (pumi || hasPrior) && (
+            <div className="report-context">
+              {hasPrior && <strong>Thu − Chi {change(difference)}</strong>}
+              {pumi && (
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={
+                    /** Open a draft only, without consuming a turn. @returns Nothing. */ () =>
+                      pumi.open(
+                        'Phân tích thu chi từ ' +
+                          formatDate(from) +
+                          ' đến ' +
+                          formatDate(to) +
+                          '. Khoản nào thay đổi nhiều nhất so với kỳ trước?',
+                        'text',
+                      )
+                  }
                 >
-                  Tổng thu <Icon name="arrow" />
-                </a>,
-                report.income,
-              ]}
-              second={[
-                <a
-                  key="expense"
-                  aria-label="Xem giao dịch chi"
-                  href={drillHref('expense')}
-                >
-                  Tổng chi <Icon name="arrow" />
-                </a>,
-                report.expense,
-              ]}
-            >
-              {share && (
-                <div className="report-ratio" data-deficit={report.net < 0}>
-                  <div>
-                    <span
-                      style={{
-                        width:
-                          Math.min(
-                            100,
-                            (100 * report.expense) / report.income,
-                          ) + '%',
-                      }}
-                    />
-                  </div>
-                  <p>
-                    Đã chi <strong>{share}</strong> thu nhập
-                  </p>
-                </div>
+                  <Icon name="sparkles" /> Hỏi Pumi
+                </button>
               )}
-            </BalanceSummary>
-          </section>
-        )
+            </div>
+          )}
+        </section>
       )}
 
       {!unavailable && !loadingServer && emptyPeriod && (
@@ -253,54 +268,23 @@ export function ReportsPage({
       )}
 
       {!unavailable && !loadingServer && !emptyPeriod && (
-        <>
-          <div
-            className="report-views"
-            role="group"
-            aria-label="Biểu đồ báo cáo"
-          >
-            <button
-              type="button"
-              aria-pressed={!composition}
-              onClick={
-                /** Show cash flow on small screens. @returns Nothing. */ () =>
-                  setComposition(false)
-              }
-            >
-              Dòng tiền
-            </button>
-            <button
-              type="button"
-              aria-pressed={composition}
-              onClick={
-                /** Show expense distribution. @returns Nothing. */ () =>
-                  setComposition(true)
-              }
-            >
-              Cơ cấu chi
-            </button>
-          </div>
-          <div className="report-charts" data-composition={composition}>
-            <CashflowChart
-              key={'flow:' + from + to}
-              report={report}
-              variant="range"
-            />
-            <ExpenseBreakdown
-              key={'parts:' + from + to}
-              sources={hitEntryCap ? undefined : state.sources}
-              report={report}
-              onSelect={selectBreakdown}
-            />
-          </div>
-          <ReportInsights report={report} partial={hitEntryCap} />
-        </>
+        <div className="report-charts">
+          <CashflowChart
+            key={'flow:' + from + to}
+            report={report}
+            variant="range"
+          />
+          <ExpenseBreakdown
+            key={'parts:' + from + to}
+            report={report}
+            onSelect={selectBreakdown}
+          />
+        </div>
       )}
 
       {phase2 && !unavailable && !loadingServer && (
         <ReportComparison
           key={from + to}
-          currentParts={report.breakdown}
           state={state}
           from={from}
           to={to}

@@ -1889,12 +1889,6 @@
 .overview-simple-total {
   margin-top: auto;
 }
-.overview-compare {
-  text-align: right;
-  color: var(--muted);
-  font-size: 13px;
-  margin: 7px 0 0;
-}
 .overview-hero .alloc-bracket:first-child:not(:only-child) {
   padding-right: 14px;
 }
@@ -1905,9 +1899,6 @@
   margin: 8px 0;
 }
 @media (max-width: 767px) {
-  .overview-compare {
-    text-align: left;
-  }
   .overview-hero .alloc-bracket:first-child:not(:only-child) {
     padding-right: 2px;
   }

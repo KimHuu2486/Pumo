@@ -161,9 +161,6 @@ async function reportBreakdownDrilldownAndLegacyFilter({
 
   // 3. Go to Reports and drill down into Goal slice
   await page.goto('./#/reports');
-  await expect(page.locator('.report-views')).toBeAttached();
-  if (await page.locator('.report-views').isVisible())
-    await page.getByRole('button', { name: 'Cơ cấu chi', exact: true }).click();
   await page
     .locator('.composition-legend button')
     .filter({ hasText: 'Quỹ dự phòng' })
@@ -181,9 +178,6 @@ async function reportBreakdownDrilldownAndLegacyFilter({
 
   // 4. Drill down into Unclassified slice -> purposeId=unassigned&type=expense, no classification=
   await page.goto('./#/reports');
-  await expect(page.locator('.report-views')).toBeAttached();
-  if (await page.locator('.report-views').isVisible())
-    await page.getByRole('button', { name: 'Cơ cấu chi', exact: true }).click();
   await page
     .locator('.composition-legend button')
     .filter({ hasText: 'Chưa phân loại' })
@@ -277,3 +271,22 @@ test(
   'transaction hints follow the selected booking period',
   bookingPeriodChoices,
 );
+
+/** Verify old links open the summary without the automatic comparison detail. @param context Browser fixture. @returns Completed assertions. */
+async function reportSummaryOnly({ page }: { page: Page }) {
+  await pinDemoClock(page);
+  await login(page, '/reports');
+  for (const view of ['spending', 'trends']) {
+    await page.goto('./#/reports?from=2026-11-06&to=2026-11-10&view=' + view);
+    await expect(page.locator('.report-context strong')).toContainText(
+      '1.240.000',
+    );
+    await expect(page.locator('.report-context')).not.toContainText('So với');
+    await expect(page.locator('.report-nav')).toHaveCount(0);
+    await expect(page.locator('.report-context button')).toContainText(
+      'Hỏi Pumi',
+    );
+    await expect(page.locator('.phase2-comparison')).toBeVisible();
+  }
+}
+test('report summary only for legacy report links', reportSummaryOnly);

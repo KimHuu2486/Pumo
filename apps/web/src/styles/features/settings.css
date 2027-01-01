@@ -440,3 +440,10 @@
   cursor: default;
   opacity: 0.5;
 }
+
+.settings-card .settings-install {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}

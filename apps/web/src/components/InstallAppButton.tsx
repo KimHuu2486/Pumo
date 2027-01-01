@@ -31,18 +31,10 @@ if (typeof window !== 'undefined') {
   );
 }
 
-interface InstallAppButtonProps {
-  className?: string;
-  onAfterTrigger?: () => void;
-}
-
 /** Renders an install button only when Web Install API or beforeinstallprompt is available.
  * @returns Result of type `JSX.Element | null`.
  */
-export function InstallAppButton({
-  className = 'popover-action-item',
-  onAfterTrigger,
-}: InstallAppButtonProps): JSX.Element | null {
+export function InstallAppButton(): JSX.Element | null {
   const supportsWebInstall =
     typeof navigator !== 'undefined' &&
     typeof (navigator as NavigatorWithInstall).install === 'function';
@@ -101,7 +93,6 @@ export function InstallAppButton({
       if (supportsWebInstall && nav.install) {
         await nav.install();
         setInstalled(true);
-        onAfterTrigger?.();
       } else if (cachedInstallPrompt) {
         const promptEvent = cachedInstallPrompt;
         cachedInstallPrompt = undefined;
@@ -110,7 +101,6 @@ export function InstallAppButton({
         const { outcome } = await promptEvent.userChoice;
         if (outcome === 'accepted') {
           setInstalled(true);
-          onAfterTrigger?.();
         }
       }
     } catch (error) {
@@ -126,7 +116,7 @@ export function InstallAppButton({
     <>
       <button
         type="button"
-        className={className}
+        className="secondary settings-install"
         aria-disabled={busy ? 'true' : undefined}
         onClick={
           /** Handles activation of this control. @returns No value. */ () =>
