@@ -12,10 +12,14 @@ internal static partial class PumiBotCommon
     public static bool IsPairingCommand(string text, bool allowStartCommand)
     {
         var trimmed = text.Trim();
-        var linkMatch = allowStartCommand
-            ? TelegramLinkCommandPattern().IsMatch(trimmed)
-            : ZaloLinkCommandPattern().IsMatch(trimmed);
-        return linkMatch || BotQuickCommands.NormalizeSlashCommand(trimmed.ToLowerInvariant()) is "/ngat" or "/unlink";
+        var lower = trimmed.ToLowerInvariant();
+        if (allowStartCommand)
+        {
+            return TelegramLinkCommandPattern().IsMatch(trimmed) ||
+                BotQuickCommands.NormalizeSlashCommand(lower) is "/ngat" or "/unlink";
+        }
+
+        return ZaloLinkCommandPattern().IsMatch(trimmed) || lower is "/ngat" or "/unlink";
     }
 
     public static string FirstValidationMessage(FluentValidation.ValidationException ex) =>

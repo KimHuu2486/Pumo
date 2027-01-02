@@ -50,6 +50,7 @@ export function ZaloPumiCard({
       pairingLead="Gửi tin nhắn sau vào bot Zalo:"
       pairingGap="0.5rem"
       clearAlertsOnUnlink
+      strictSandboxAlertStorage
       errors={{
         generate: 'Không thể tạo mã kết nối. Vui lòng thử lại.',
         unlink: 'Không thể ngắt kết nối Zalo. Vui lòng thử lại.',

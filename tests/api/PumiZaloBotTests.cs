@@ -37,6 +37,25 @@ public sealed class PumiZaloBotTests
     }
 
     [Fact]
+    public void IsPairingCommand_MatchesChannelDisconnectSemantics()
+    {
+        // Zalo only executes exact /ngat or /unlink; extended strings fall through to the assistant.
+        Assert.True(PumiBotCommon.IsPairingCommand("/ngat", allowStartCommand: false));
+        Assert.True(PumiBotCommon.IsPairingCommand("  /UNLINK  ", allowStartCommand: false));
+        Assert.True(PumiBotCommon.IsPairingCommand("/ketnoi ABCD2345", allowStartCommand: false));
+        Assert.False(PumiBotCommon.IsPairingCommand("/ngat abc", allowStartCommand: false));
+        Assert.False(PumiBotCommon.IsPairingCommand("/ngat@PumiBot", allowStartCommand: false));
+        Assert.False(PumiBotCommon.IsPairingCommand("/unlink now", allowStartCommand: false));
+        Assert.False(PumiBotCommon.IsPairingCommand("/start ABCD2345", allowStartCommand: false));
+
+        // Telegram normalizes slash commands with @bot suffixes and accepts /start pairing links.
+        Assert.True(PumiBotCommon.IsPairingCommand("/ngat", allowStartCommand: true));
+        Assert.True(PumiBotCommon.IsPairingCommand("/ngat@PumiBot", allowStartCommand: true));
+        Assert.True(PumiBotCommon.IsPairingCommand("/unlink", allowStartCommand: true));
+        Assert.True(PumiBotCommon.IsPairingCommand("/start ABCD2345", allowStartCommand: true));
+    }
+
+    [Fact]
     public void ReplyFormatter_FormatsDraftWalletPickerAndAssistantReply()
     {
         var draft = new DraftSummary(

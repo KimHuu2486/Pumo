@@ -51,6 +51,7 @@ export interface BotChannelConfig {
   deepLinkLabel?: string;
   pairingGap: string;
   clearAlertsOnUnlink: boolean;
+  strictSandboxAlertStorage?: boolean;
   errors: {
     generate: string;
     unlink: string;
@@ -86,6 +87,7 @@ export function BotChannelCard({
   deepLinkLabel,
   pairingGap,
   clearAlertsOnUnlink,
+  strictSandboxAlertStorage = false,
   errors,
   fetchStatus,
   createLinkCode,
@@ -229,10 +231,14 @@ export function BotChannelCard({
         setStatus(await updateAlerts(token, enabled));
       } else {
         const next = { ...status, alertsEnabled: enabled };
-        try {
+        if (strictSandboxAlertStorage) {
           localStorage.setItem(storageKey, JSON.stringify(next));
-        } catch {
-          // Ignore storage error.
+        } else {
+          try {
+            localStorage.setItem(storageKey, JSON.stringify(next));
+          } catch {
+            // Ignore storage error.
+          }
         }
         setStatus(next);
       }
