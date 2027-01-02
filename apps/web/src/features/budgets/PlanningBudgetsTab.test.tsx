@@ -89,10 +89,17 @@ describe(
         );
         fund?.click();
         expect(onOpenMode).toHaveBeenCalledWith('goal-fund', 'goal-held');
-        expect(text).toContain('80.000\u00a0₫ trên 80.000\u00a0₫');
-        expect(text).toContain('Số dư quỹ 0\u00a0₫ Đã chi 80.000\u00a0₫');
-        expect(text).toContain('2.250.000\u00a0₫ trên 5.000.000\u00a0₫');
-        expect(text).toContain('Số dư quỹ 2.250.000');
+        expect(text).toContain('80.000\u00a0₫ / 80.000\u00a0₫');
+        expect(text).toContain('Đã chi 80.000\u00a0₫');
+        expect(text).toContain('2.250.000\u00a0₫ / 5.000.000\u00a0₫');
+        const balances = Array.from(
+          host.querySelectorAll('.plan-goal-remaining strong'),
+          (element) => element.textContent,
+        );
+        expect(balances).toEqual(
+          expect.arrayContaining(['0\u00a0₫', '2.250.000\u00a0₫']),
+        );
+        expect(text).toContain('còn lại');
       },
     );
   },
