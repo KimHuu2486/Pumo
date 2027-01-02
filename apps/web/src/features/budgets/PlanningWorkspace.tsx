@@ -234,6 +234,89 @@ export function PlanningWorkspace({
     setNotice(message);
   }
 
+  const budgetActions = (
+    <>
+      <ActionPopover
+        label="Thao tác ngân sách nâng cao"
+        triggerClassName="secondary"
+        triggerContent={
+          <>
+            <span>Thao tác kỳ</span>
+            <Icon name="down" />
+          </>
+        }
+      >
+        {
+          /** Render period-level planning actions. @param closeMenu Popover closer. @returns Popover action list. */ (
+            closeMenu,
+          ) => (
+            <div className="popover-action-list">
+              <button
+                type="button"
+                className="popover-action-item"
+                onClick={
+                  /** Open automatic budget plan dialog. @returns No value. */ () => {
+                    closeMenu();
+                    openMode('plan');
+                  }
+                }
+              >
+                <Icon name="repeat" /> Kế hoạch tự động
+              </button>
+              <button
+                type="button"
+                className="popover-action-item"
+                onClick={
+                  /** Open allocation transfer dialog. @returns No value. */ () => {
+                    closeMenu();
+                    openMode('transfer');
+                  }
+                }
+              >
+                <Icon name="swap" /> Chuyển ngân sách
+              </button>
+              <button
+                type="button"
+                className="popover-action-item"
+                onClick={
+                  /** Open budget reclaim dialog. @returns No value. */ () => {
+                    closeMenu();
+                    openMode('reclaim');
+                  }
+                }
+              >
+                <Icon name="undo" /> Thu hồi ngân sách
+              </button>
+              <hr className="popover-divider" />
+              <button
+                type="button"
+                className="popover-action-item"
+                onClick={
+                  /** Open due-period processing dialog. @returns No value. */ () => {
+                    closeMenu();
+                    openMode('process-period');
+                  }
+                }
+              >
+                <Icon name="calendar" /> Xử lý kỳ đến hạn
+              </button>
+            </div>
+          )
+        }
+      </ActionPopover>
+      <button
+        type="button"
+        className="primary"
+        aria-label="+ Phân bổ ngân sách"
+        onClick={
+          /** Open quick allocation flow. @returns No value. */ () =>
+            onQuickAllocate ? onQuickAllocate() : openMode('allocate')
+        }
+      >
+        +<span> Phân bổ ngân sách</span>
+      </button>
+    </>
+  );
   return (
     <section className={`phase2-workspace phase2-workspace--${section}`}>
       <PageHeader
@@ -253,87 +336,6 @@ export function PlanningWorkspace({
                 Về kỳ hiện tại
               </button>
             )
-          ) : section === 'budgets' ? (
-            <>
-              <ActionPopover
-                label="Thao tác ngân sách nâng cao"
-                triggerClassName="secondary"
-                triggerContent={
-                  <>
-                    <span>Thao tác kỳ</span>
-                    <Icon name="down" />
-                  </>
-                }
-              >
-                {
-                  /** Render period-level planning actions. @param closeMenu Popover closer. @returns Popover action list. */ (
-                    closeMenu,
-                  ) => (
-                    <div className="popover-action-list">
-                      <button
-                        type="button"
-                        className="popover-action-item"
-                        onClick={
-                          /** Open automatic budget plan dialog. @returns No value. */ () => {
-                            closeMenu();
-                            openMode('plan');
-                          }
-                        }
-                      >
-                        <Icon name="repeat" /> Kế hoạch tự động
-                      </button>
-                      <button
-                        type="button"
-                        className="popover-action-item"
-                        onClick={
-                          /** Open allocation transfer dialog. @returns No value. */ () => {
-                            closeMenu();
-                            openMode('transfer');
-                          }
-                        }
-                      >
-                        <Icon name="swap" /> Chuyển ngân sách
-                      </button>
-                      <button
-                        type="button"
-                        className="popover-action-item"
-                        onClick={
-                          /** Open budget reclaim dialog. @returns No value. */ () => {
-                            closeMenu();
-                            openMode('reclaim');
-                          }
-                        }
-                      >
-                        <Icon name="undo" /> Thu hồi ngân sách
-                      </button>
-                      <hr className="popover-divider" />
-                      <button
-                        type="button"
-                        className="popover-action-item"
-                        onClick={
-                          /** Open due-period processing dialog. @returns No value. */ () => {
-                            closeMenu();
-                            openMode('process-period');
-                          }
-                        }
-                      >
-                        <Icon name="calendar" /> Xử lý kỳ đến hạn
-                      </button>
-                    </div>
-                  )
-                }
-              </ActionPopover>
-              <button
-                type="button"
-                className="primary"
-                onClick={
-                  /** Open quick allocation flow. @returns No value. */ () =>
-                    onQuickAllocate ? onQuickAllocate() : openMode('allocate')
-                }
-              >
-                + Phân bổ ngân sách
-              </button>
-            </>
           ) : section === 'goals' && ledger.goals.some(isVisibleGoal) ? (
             <button
               type="button"
@@ -404,6 +406,7 @@ export function PlanningWorkspace({
 
       {section === 'budgets' && (
         <PlanningBudgetsTab
+          periodActions={readOnlyBudget ? undefined : budgetActions}
           ledger={viewedLedger}
           summary={summary}
           periodId={periodId}
