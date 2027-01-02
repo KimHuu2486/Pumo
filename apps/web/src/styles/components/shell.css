@@ -396,6 +396,9 @@
 }
 
 /* View Transitions (Spec 5.4 & 5.7) */
+::view-transition {
+  pointer-events: none;
+}
 ::view-transition-group(page-header) {
   animation-duration: 0s;
 }

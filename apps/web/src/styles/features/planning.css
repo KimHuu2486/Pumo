@@ -294,10 +294,11 @@
   overflow-wrap: anywhere;
 }
 .plan-goal-remaining strong {
-  font-size: 16px;
+  font-size: clamp(14px, 4.6cqi, 16px);
   color: var(--ink);
   font-weight: 600;
   line-height: 22px;
+  white-space: nowrap;
 }
 .plan-fund-trigger {
   position: absolute;
@@ -390,7 +391,8 @@
     .plan-goal-item {
       --pad-card: 10px;
       --icon-button-size: 32px;
-      grid-template-columns: 48px minmax(0, 1fr) fit-content(36%);
+      --plan-gap: 8px;
+      grid-template-columns: 44px minmax(0, 1fr) auto;
       gap: 6px;
     }
   }
@@ -460,6 +462,8 @@
   .plan-goal-remaining,
   .plan-menu-trigger,
   .plan-row-balance,
+  .plan-row-remaining,
+  .plan-row-sub,
   .plan-row {
     transition:
       transform 160ms ease,
@@ -689,6 +693,12 @@ html[data-theme='dark'] .plan-goal-item .progress-ring-bg {
     .plan-row[data-editable] .plan-menu-trigger {
       width: 32px;
       height: 32px;
+    }
+    .plan-row[data-editable]:not(:hover, :focus-within):has(
+        .plan-menu-trigger:not([aria-expanded='true'])
+      )
+      :is(.plan-row-remaining, .plan-row-sub) {
+      transform: translateX(40px);
     }
   }
   .plan-row[data-editable]:not(:has(.plan-row-remaining)) {
