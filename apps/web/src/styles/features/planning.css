@@ -430,27 +430,27 @@
     .plan-menu-trigger:not([aria-expanded='true']) {
     opacity: 0;
   }
+  .plan-row:has(.plan-menu-trigger):is(:hover, :has(:focus-visible))
+    .budget-bar {
+    background: color-mix(in srgb, var(--ink) 12%, transparent);
+  }
+  .plan-row:is(
+    :hover,
+    :has(:focus-visible),
+    :has(.plan-menu-trigger[aria-expanded='true'])
+  ) {
+    background: color-mix(in srgb, var(--wallet-color) 8%, var(--surface));
+  }
   @container (min-width: 640px) {
     .plan-row {
       position: relative;
       isolation: isolate;
     }
     .plan-row:not(:hover, :focus-within):has(
-        .plan-menu-trigger[aria-expanded='false']
+        .plan-menu-trigger:not([aria-expanded='true'])
       )
       .plan-row-balance {
       transform: translateX(calc(var(--icon-button-size) + var(--plan-gap)));
-    }
-    .plan-row:has(.plan-menu-trigger):is(:hover, :has(:focus-visible))
-      .budget-bar {
-      background: color-mix(in srgb, var(--ink) 12%, transparent);
-    }
-    .plan-row:is(
-      :hover,
-      :has(:focus-visible),
-      :has(.plan-menu-trigger[aria-expanded='true'])
-    ) {
-      background: color-mix(in srgb, var(--wallet-color) 8%, var(--surface));
     }
   }
 }
@@ -646,11 +646,11 @@ html[data-theme='dark'] .plan-goal-item .progress-ring-bg {
       'body body body body';
     grid-template-columns: 32px minmax(0, 1fr) auto auto;
   }
-  .is-large-amount .plan-row-remaining {
+  .plan-row.is-large-amount:not([data-editable]) .plan-row-remaining {
     max-width: none;
     text-align: left;
   }
-  .is-large-amount .plan-row-sub {
+  .plan-row.is-large-amount:not([data-editable]) .plan-row-sub {
     align-self: center;
   }
 }
@@ -674,11 +674,22 @@ html[data-theme='dark'] .plan-goal-item .progress-ring-bg {
   .plan-row[data-editable] .plan-row-actions {
     place-self: center;
   }
-  .plan-row[data-editable] .plan-menu-trigger {
-    width: 44px;
-    height: 44px;
-    background: transparent;
-    color: var(--brand-text);
+  @media (hover: none), (pointer: coarse) {
+    .plan-row[data-editable] .plan-menu-trigger {
+      width: 44px;
+      height: 44px;
+      background: transparent;
+      color: var(--brand-text);
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .plan-row[data-editable] {
+      grid-template-columns: 32px minmax(0, 1fr) auto 32px;
+    }
+    .plan-row[data-editable] .plan-menu-trigger {
+      width: 32px;
+      height: 32px;
+    }
   }
   .plan-row[data-editable]:not(:has(.plan-row-remaining)) {
     grid-template-areas: 'ic name name actions' 'ic usage usage actions';
@@ -723,7 +734,7 @@ html[data-theme='dark'] .plan-goal-item .progress-ring-bg {
   align-items: center;
   gap: 6px;
 }
-.budget-period-select[data-actions] :is(button, select) {
+.budget-period-select[data-actions] > :is(button, select) {
   height: 36px;
   min-height: 36px;
   border-radius: 10px;
@@ -760,7 +771,7 @@ html[data-theme='dark'] .plan-goal-item .progress-ring-bg {
     grid-column: 1/-1;
     justify-self: start;
   }
-  .budget-period-select[data-actions] :is(button, select) {
+  .budget-period-select[data-actions] > :is(button, select) {
     height: 44px;
     min-width: 0;
     width: 100%;

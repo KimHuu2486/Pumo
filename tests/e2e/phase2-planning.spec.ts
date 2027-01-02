@@ -420,7 +420,8 @@ test(
     await expect(row).toBeVisible();
     await expect(row.locator('.plan-row-usage')).toBeVisible();
     const touch = await page.evaluate(
-      () => matchMedia('(pointer: coarse)').matches,
+      /** Detect coarse-pointer touch viewport. @returns Whether pointer is coarse. */ () =>
+        matchMedia('(pointer: coarse)').matches,
     );
     if (!touch) {
       await row.click({ position: { x: 20, y: 20 } });

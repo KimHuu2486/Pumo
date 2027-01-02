@@ -177,7 +177,7 @@ export function PlanningBudgetsTab({
 
                   const editable = current && purpose.active;
                   const direct = editable && budget.limit === 0;
-                  /** Allocate directly to the selected purpose. */
+                  /** Allocate directly to the selected purpose. @returns Nothing. */
                   const allocate = () => {
                     if (onQuickAllocate) onQuickAllocate(purpose.id);
                     else onOpenMode('allocate', purpose.id);
