@@ -177,6 +177,61 @@ describe(
     );
 
     it(
+      'ignores a non-string initialGoalId such as a click event and saves an unclassified expense',
+      /** Guards against click events leaking into initialGoalId and blocking unclassified expenses. @returns Promise settling after assertions. */ async () => {
+        const ledger = createPhase2Ledger();
+        const recordQuickExpense = vi.fn().mockResolvedValue(ledger);
+        const onSuccess = vi.fn();
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date(EARLY_MORNING_UTC));
+        await act(
+          /** Renders ExpenseDialog with a synthetic event object passed as initialGoalId. @returns Promise settling after render. */ async () =>
+            root.render(
+              <WorkspaceContext
+                value={{ ...buildWorkspaceValue(), recordQuickExpense }}
+              >
+                <ExpenseDialog
+                  state={ledger}
+                  initialGoalId={{ type: 'click' } as unknown as string}
+                  onClose={vi.fn()}
+                  onSuccess={onSuccess}
+                />
+              </WorkspaceContext>,
+            ),
+        );
+        const target = document.querySelector<HTMLSelectElement>('#target')!;
+        expect(target.value).toBe('');
+        expect(target.options[0]!.textContent).toBe('Không chọn mục đích');
+        const amount = document.querySelector<HTMLInputElement>('#amount')!;
+        await act(
+          /** Enters a 50,000 VND amount. @returns Promise settling after the update. */ async () => {
+            Object.getOwnPropertyDescriptor(
+              HTMLInputElement.prototype,
+              'value',
+            )!.set!.call(amount, '50000');
+            amount.dispatchEvent(new Event('input', { bubbles: true }));
+          },
+        );
+        await act(
+          /** Submits the unclassified expense form. @returns Promise settling after the save. */ async () => {
+            amount
+              .closest('form')!
+              .dispatchEvent(
+                new Event('submit', { bubbles: true, cancelable: true }),
+              );
+          },
+        );
+        expect(document.body.textContent).not.toContain(
+          'Mục đích đã chọn không còn hoạt động',
+        );
+        expect(recordQuickExpense).toHaveBeenCalledWith(
+          expect.objectContaining({ amount: 50000, purposeId: '' }),
+        );
+        expect(onSuccess).toHaveBeenCalledOnce();
+      },
+    );
+
+    it(
       'pre-fills the Vietnamese date and caps the picker at it, not at the previous UTC day',
       /** Verifies the default value and the latest selectable date. @returns Promise settling after assertions. */ async () => {
         const input = await renderDateInput(EARLY_MORNING_UTC);
