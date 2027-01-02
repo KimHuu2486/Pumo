@@ -417,15 +417,17 @@ test(
       name: 'Tùy chọn ngân sách Nhà ở & Hóa đơn',
       exact: true,
     });
-    const toggle = row.getByRole('button', {
-      name: 'Chi tiết ngân sách Nhà ở & Hóa đơn',
-    });
     await expect(row).toBeVisible();
-    if (await toggle.isVisible()) {
-      await expect(options).toBeHidden();
-      await toggle.click();
-      await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    } else {
+    await expect(row.locator('.plan-row-usage')).toBeVisible();
+    const touch = await page.evaluate(
+      /** Detect coarse-pointer touch viewport. @returns Whether pointer is coarse. */ () =>
+        matchMedia('(pointer: coarse)').matches,
+    );
+    if (!touch) {
+      await row.click({ position: { x: 20, y: 20 } });
+      await expect(
+        row.getByRole('button', { name: 'Phân bổ', exact: true }),
+      ).toBeHidden();
       await row.hover();
       await expect(options).toHaveCSS('opacity', '1');
       const icon = await row.locator('.plan-row-icon').boundingBox();
@@ -437,7 +439,8 @@ test(
     await expect(options).toBeVisible();
     const allocate = row.getByRole('button', { name: 'Phân bổ', exact: true });
     await expect(allocate).toBeHidden();
-    await options.click();
+    if (touch) await row.tap({ position: { x: 20, y: 20 } });
+    else await options.click();
     await expect(
       row.getByRole('button', { name: 'Chuyển ngân sách' }),
     ).toBeVisible();

@@ -89,10 +89,19 @@ describe(
         );
         fund?.click();
         expect(onOpenMode).toHaveBeenCalledWith('goal-fund', 'goal-held');
-        expect(text).toContain('80.000\u00a0₫ trên 80.000\u00a0₫');
-        expect(text).toContain('Số dư quỹ 0\u00a0₫ Đã chi 80.000\u00a0₫');
-        expect(text).toContain('2.250.000\u00a0₫ trên 5.000.000\u00a0₫');
-        expect(text).toContain('Số dư quỹ 2.250.000');
+        expect(text).toContain('80.000\u00a0₫ / 80.000\u00a0₫');
+        expect(text).toContain('Đã chi 80.000\u00a0₫');
+        expect(text).toContain('2.250.000\u00a0₫ / 5.000.000\u00a0₫');
+        const balances = Array.from(
+          host.querySelectorAll('.plan-goal-remaining strong'),
+          /** Extract remaining goal balance text. @param element Balance strong element. @returns Text content. */ (
+            element,
+          ) => element.textContent,
+        );
+        expect(balances).toEqual(
+          expect.arrayContaining(['0\u00a0₫', '2.250.000\u00a0₫']),
+        );
+        expect(text).toContain('còn lại');
       },
     );
   },
@@ -177,5 +186,73 @@ it(
     expect(
       host.querySelector('.plan-row.over .plan-row-remaining')?.textContent,
     ).toContain('60.000');
+  },
+);
+
+it(
+  'opens allocation directly for an unallocated purpose without a popover menu',
+  /** Verify limit-zero editable rows trigger quick allocate or fallback allocate mode directly. @returns Promise settling after assertions. */ async () => {
+    const ledger = createPhase2Ledger();
+    const unallocatedPurpose = ledger.purposes.find(
+      /** Locate an active expense purpose. @param wallet Purpose wallet. @returns Match flag. */ (
+        wallet,
+      ) => wallet.kind === 'expense' && wallet.status === 'active',
+    )!;
+    ledger.allocations = [];
+    const onQuickAllocate = vi.fn();
+    const onOpenMode = vi.fn();
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(
+      /** Render Budgets tab with quick allocate handler. @returns Promise settling after render. */ async () => {
+        root!.render(
+          <PlanningBudgetsTab
+            ledger={ledger}
+            summary={getLedgerSummary(ledger)}
+            periodId={ledger.period.id}
+            viewedPeriod={ledger.period}
+            viewedPeriodStatus={null}
+            activeTheme="light"
+            focusedPurposeRef={createRef()}
+            onSelectPeriod={vi.fn()}
+            onOpenMode={onOpenMode}
+            onQuickAllocate={onQuickAllocate}
+          />,
+        );
+      },
+    );
+    const directButton = host.querySelector<HTMLButtonElement>(
+      `button[aria-label="Phân bổ ngân sách cho ${unallocatedPurpose.name}"]`,
+    );
+    expect(directButton).toBeTruthy();
+    expect(directButton?.hasAttribute('aria-expanded')).toBe(false);
+    directButton?.click();
+    expect(onQuickAllocate).toHaveBeenCalledWith(unallocatedPurpose.id);
+    expect(onOpenMode).not.toHaveBeenCalled();
+
+    await act(
+      /** Re-render Budgets tab without quick allocate handler to verify fallback. @returns Promise settling after render. */ async () => {
+        root!.render(
+          <PlanningBudgetsTab
+            ledger={ledger}
+            summary={getLedgerSummary(ledger)}
+            periodId={ledger.period.id}
+            viewedPeriod={ledger.period}
+            viewedPeriodStatus={null}
+            activeTheme="light"
+            focusedPurposeRef={createRef()}
+            onSelectPeriod={vi.fn()}
+            onOpenMode={onOpenMode}
+          />,
+        );
+      },
+    );
+    host
+      .querySelector<HTMLButtonElement>(
+        `button[aria-label="Phân bổ ngân sách cho ${unallocatedPurpose.name}"]`,
+      )
+      ?.click();
+    expect(onOpenMode).toHaveBeenCalledWith('allocate', unallocatedPurpose.id);
   },
 );

@@ -411,6 +411,22 @@
 ::view-transition-new(page-content) {
   animation: pumo-vt-in 300ms var(--ease-out) both;
 }
+::view-transition-group(mobile-top-bar) {
+  z-index: 20;
+  animation-duration: 0s;
+}
+::view-transition-group(mobile-bottom-nav) {
+  z-index: 30;
+  animation-duration: 0s;
+}
+::view-transition-old(mobile-top-bar),
+::view-transition-old(mobile-bottom-nav) {
+  display: none;
+}
+::view-transition-new(mobile-top-bar),
+::view-transition-new(mobile-bottom-nav) {
+  animation: none;
+}
 
 @keyframes pumo-vt-fade-out {
   to {
@@ -450,6 +466,7 @@
     position: sticky;
     top: env(safe-area-inset-top, 0px);
     z-index: 20;
+    view-transition-name: mobile-top-bar;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -504,6 +521,7 @@
     position: fixed;
     inset: auto 0 0;
     z-index: 30;
+    view-transition-name: mobile-bottom-nav;
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
     align-items: end;
