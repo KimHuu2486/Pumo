@@ -107,6 +107,7 @@ export function PlanningWorkspace({
   if (prevTransferSeed !== transferSeed) {
     setPrevTransferSeed(transferSeed);
     if (transferSeed) {
+      setPeriodId(ledger.period.id);
       setNotice('');
       setModal(
         /** Open transfer modal with deep-linked prefill values. @param prev Previous modal state. @returns Next modal state. */ (
@@ -175,10 +176,22 @@ export function PlanningWorkspace({
             );
       },
     );
+  const readOnlyBudget =
+    section === 'budgets' &&
+    (periodId !== ledger.period.id || viewedPeriod.closed);
+  const hasOpeningGrant = ledger.allocations.some(
+    /** Check actual grants for this period. @param row Allocation entry. @returns Whether funding was granted. */
+    (row) =>
+      row.periodId === periodId &&
+      (row.kind === 'initial' || row.kind === 'auto') &&
+      row.amount > 0,
+  );
   const viewedPeriodStatus = viewedPeriod.closed
     ? { label: 'Kỳ đã đóng', tone: 'phase2-badge--closed' }
     : viewedPeriod.processed === true
-      ? { label: 'Đã cấp đầu kỳ', tone: '' }
+      ? hasOpeningGrant
+        ? { label: 'Đã cấp đầu kỳ', tone: '' }
+        : null
       : hasAutomaticAllocation
         ? { label: 'Chờ xử lý đầu kỳ', tone: 'phase2-badge--today' }
         : null;
@@ -227,7 +240,20 @@ export function PlanningWorkspace({
         title="Kế hoạch"
         inlineActionsFrom={1120}
         actions={
-          section === 'budgets' ? (
+          readOnlyBudget ? (
+            periodId !== ledger.period.id && (
+              <button
+                type="button"
+                className="secondary"
+                onClick={
+                  /** Return to the editable period. @returns Nothing. */ () =>
+                    setPeriodId(ledger.period.id)
+                }
+              >
+                Về kỳ hiện tại
+              </button>
+            )
+          ) : section === 'budgets' ? (
             <>
               <ActionPopover
                 label="Thao tác ngân sách nâng cao"
@@ -351,7 +377,7 @@ export function PlanningWorkspace({
         </p>
       )}
 
-      {summary.shortfall > 0 && (
+      {!readOnlyBudget && summary.shortfall > 0 && (
         <div role="alert" className="shortfall-banner">
           <div>
             <strong>Cần cân đối lại tiền đang dành</strong>
@@ -386,7 +412,15 @@ export function PlanningWorkspace({
           activeTheme={activeTheme}
           initialPurposeId={initialPurposeId}
           focusedPurposeRef={focusedPurposeRef}
-          onSelectPeriod={setPeriodId}
+          onSelectPeriod={
+            /** Clear current notices and actions before switching periods. @param id Period ID. @returns Nothing. */ (
+              id,
+            ) => {
+              setNotice('');
+              setModal(null);
+              setPeriodId(id);
+            }
+          }
           onOpenMode={openMode}
           onQuickAllocate={onQuickAllocate}
         />
@@ -413,7 +447,7 @@ export function PlanningWorkspace({
         />
       )}
 
-      {modal && (
+      {modal && !readOnlyBudget && (
         <PlanningActionModal
           key={modal.seq}
           mode={modal.mode}

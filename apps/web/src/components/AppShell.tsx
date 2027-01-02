@@ -30,7 +30,8 @@ import { ActionPopover } from './ActionPopover';
 import { Avatar } from './Avatar';
 import { BrandLogo } from './BrandLogo';
 import { Icon, Unavailable } from './Button';
-import { InstallAppButton } from './InstallAppButton';
+// Capture beforeinstallprompt before the lazy Settings page is opened.
+import './InstallAppButton';
 import { PageChromeContext } from './page-chrome-context';
 import { Toast } from './Toast';
 
@@ -472,7 +473,6 @@ export function AppShell({
                 >
                   <Icon name="sliders" /> Cài đặt
                 </a>
-                <InstallAppButton onAfterTrigger={closeMenu} />
                 {testTools && (
                   <button
                     type="button"

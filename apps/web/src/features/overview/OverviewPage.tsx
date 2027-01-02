@@ -1,11 +1,7 @@
 /** Purpose: Render the redesigned financial overview centered on total assets, allocation strip, cashflow, budgets, recent transactions and Pumi quick-ask. */
+import { RecentTransactionRow } from './RecentTransactionRow';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { CSSProperties, JSX } from 'react';
-import {
-  budgetChip,
-  getPaceRatio,
-  paceAmount,
-} from '../../app/domain/budget-pace';
 import {
   addCalendarDays,
   parseCalendarDate,
@@ -31,10 +27,7 @@ import {
   getSummary,
   validateRange,
 } from '../../app/domain/prototype-selectors';
-import {
-  getTransferDirections,
-  transferLegLabel,
-} from '../../app/domain/transfer-display';
+import { getTransferDirections } from '../../app/domain/transfer-display';
 import { getWalletIconName } from '../../app/domain/wallet-appearance';
 import { navigate } from '../../app/hash-router';
 import type {
@@ -46,6 +39,7 @@ import { shouldPlayIntro } from '../../app/platform/intro-once';
 import pumi from '../../assets/pumi-card.png';
 import { BudgetBar } from '../../components/BudgetBar';
 import { Icon } from '../../components/Button';
+import { usePageChrome } from '../../components/page-chrome-context';
 import { PageHeader } from '../../components/FeatureUI';
 import { FigureRow, KpiFigure, MoneyHero } from '../../components/MoneyHero';
 import { Modal } from '../../components/Modal';
@@ -241,18 +235,7 @@ export function OverviewPage({
       else income += group.totalVnd;
     }
   }
-  const priorDays =
-    1 + (parseCalendarDate(to) - parseCalendarDate(from)) / 86400000;
-  const priorFrom = addCalendarDays(from, -priorDays);
-  const priorTo = addCalendarDays(from, -1);
-  const priorExpense = useMemo(
-    /** Compare equal date spans only when ledger history is available. @returns Prior spending or zero when unavailable. */
-    () =>
-      hitEntryCap || priorFrom < MIN_REPORT_DATE
-        ? 0
-        : getReport(state, { from: priorFrom, to: priorTo }).expense,
-    [state, priorFrom, priorTo, hitEntryCap],
-  );
+  const chrome = usePageChrome();
   const [rangeOpen, setRangeOpen] = useState<'quick' | 'custom' | null>(null);
 
   const animatedAssets = useCountUp(summary.assets, {
@@ -341,14 +324,6 @@ export function OverviewPage({
 
   const activeTheme = useActiveTheme();
   const [hidden, setHidden] = useState(false);
-  const activeBudgets = state.purposes.filter(
-    /** Keep active expense purpose wallets for the budget summary panel. @param purpose Purpose wallet. @returns True when active expense purpose. */ (
-      purpose,
-    ) =>
-      purpose.kind === 'expense' &&
-      purpose.active &&
-      (!('status' in purpose) || purpose.status === 'active'),
-  );
   const [queueModal, setQueueModal] = useState<
     'pending' | 'unclassified' | null
   >(null);
@@ -392,17 +367,13 @@ export function OverviewPage({
   const isCurrentPeriod =
     report.intervals[0]?.from === state.period.start &&
     report.intervals.at(-1)?.to === getScenarioDate();
-  const visibleBudgetRows =
-    reconciliation.budgetedPurposes.length > 0
-      ? reconciliation.budgetedPurposes
-      : activeBudgets.map(
-          /** Wrap active purposes when no limits have been set yet. @param purpose Expense purpose. @returns Row object. */ (
-            purpose,
-          ) => ({
-            purpose,
-            budget: getBudget(state, purpose.id),
-          }),
-        );
+  const visibleBudgetRows = [...reconciliation.budgetedPurposes]
+    .sort(
+      /** Prioritize the highest share of budget spent. @param a First row. @param b Second row. @returns Descending usage order. */
+      (a, b) =>
+        b.budget.spent / b.budget.limit - a.budget.spent / a.budget.limit,
+    )
+    .slice(0, 3);
 
   const periodMonth = Number(state.period.start.slice(5, 7));
   const budgetHeading = budgetPeriodHeading(
@@ -430,19 +401,8 @@ export function OverviewPage({
     /** Keep one check mark even when two ranges coincide. @param preset Inclusive dates. @returns Whether this is the current range. */
     (preset) => preset.from === from && preset.to === to,
   );
-  const paceRatio = getPaceRatio(state.period, today);
   const pumiPanel = usePumiPanel();
-  const focusBudget = visibleBudgetRows.reduce(
-    /** Select the highest used share. @param best Current selection. @param row Budget candidate. @returns Most used budget. */
-    (best, row) =>
-      row.budget.limit > 0 &&
-      (!best ||
-        row.budget.spent / row.budget.limit >
-          best.budget.spent / best.budget.limit)
-        ? row
-        : best,
-    undefined as (typeof visibleBudgetRows)[number] | undefined,
-  );
+  const focusBudget = visibleBudgetRows[0];
   const quickPrompt =
     focusBudget && !hitEntryCap && isCurrentPeriod
       ? focusBudget.purpose.name +
@@ -501,6 +461,16 @@ export function OverviewPage({
         title="Tổng quan"
         actions={
           <>
+            {chrome?.enterMinimal && !chrome.isMobile && (
+              <button
+                type="button"
+                className="overview-minimal-toggle"
+                aria-label="Chuyển sang giao diện tối giản"
+                onClick={chrome.enterMinimal}
+              >
+                <Icon name="minimize" /> Tối giản
+              </button>
+            )}
             <button
               type="button"
               className="secondary range-pill-button"
@@ -567,17 +537,6 @@ export function OverviewPage({
                 tone={animatedNet > 0 ? 'pos' : animatedNet < 0 ? 'neg' : 'ink'}
               />
             </FigureRow>
-            {priorExpense > 0 && (
-              <p className="overview-compare">
-                Chi{' '}
-                {expense === priorExpense
-                  ? 'không đổi'
-                  : (expense > priorExpense ? 'tăng ' : 'giảm ') +
-                    formatMoney(Math.abs(expense - priorExpense))}{' '}
-                so với {formatDate(priorFrom)} – {formatDate(priorTo)}
-              </p>
-            )}
-
             <AllocationStrip
               accountId={accountId ?? (state.profile.email || 'default')}
               data={allocationData}
@@ -625,27 +584,20 @@ export function OverviewPage({
         >
           <div className="overview-panel-head">
             <h2 id="overview-budgets-heading">{budgetHeading}</h2>
-            <a className="subtle-link" href="#/budgets">
-              Mở Kế hoạch
-            </a>
+            {visibleBudgetRows.length > 0 && (
+              <a className="subtle-link" href="#/budgets">
+                Mở Kế hoạch
+              </a>
+            )}
           </div>
           {visibleBudgetRows.length > 0 ? (
             <div className="overview-budget-list">
               {visibleBudgetRows.map(
-                /** Render one budget row with pace marker and prioritized status chip. @param row Budgeted purpose row. @param index Row index for intro stagger. @returns Budget row element. */ (
+                /** Show spending and limit for one priority budget. @param row Budgeted purpose row. @param index Row index for intro stagger. @returns Budget row element. */ (
                   { purpose, budget },
                   index,
                 ) => {
-                  const chip = budgetChip(
-                    budget.spent,
-                    budget.limit,
-                    paceRatio,
-                  );
                   const color = displayColor(purpose.color, activeTheme);
-                  const expected =
-                    paceRatio !== null && budget.limit > 0
-                      ? paceAmount(budget.limit, paceRatio)
-                      : null;
                   return (
                     <div className="overview-budget-row" key={purpose.id}>
                       <div className="overview-budget-top">
@@ -657,13 +609,6 @@ export function OverviewPage({
                         </i>
                         <div className="overview-budget-name">
                           <strong>{purpose.name}</strong>
-                          {chip && (
-                            <span
-                              className={`chip ${chip.tone === 'bad' ? 'chip-bad' : 'chip-warn'}`}
-                            >
-                              {chip.label}
-                            </span>
-                          )}
                         </div>
                         <span>
                           {formatMoney(budget.spent)} /{' '}
@@ -680,17 +625,13 @@ export function OverviewPage({
                         label={`Đã dùng ${purpose.name}`}
                         spent={budget.spent}
                         limit={budget.limit}
-                        color={color}
-                        pace={paceRatio}
+                        color={
+                          budget.spent > budget.limit ? 'var(--neg)' : color
+                        }
+                        pace={null}
                         intro={intro}
                         delayMs={index * 70}
                       />
-                      {expected !== null &&
-                        chip?.label === 'Chi nhanh hơn nhịp' && (
-                          <small className="overview-budget-note">
-                            Nhịp hiện tại: {formatAmountNumber(expected)} ₫
-                          </small>
-                        )}
                     </div>
                   );
                 },
@@ -718,117 +659,64 @@ export function OverviewPage({
                 <span>Trong ngân sách</span>
                 <strong>{formatMoney(reconciliation.budgetSpent)}</strong>
               </div>
-              <details className="overview-out-of-budget">
-                <summary>
-                  <span>
-                    <Icon name="down" />
-                    Ngoài ngân sách
-                  </span>
-                  <strong>{formatMoney(reconciliation.nonBudgetTotal)}</strong>
-                </summary>
-                <div className="overview-out-list">
-                  {reconciliation.unbudgetedPurposes
-                    .filter(
-                      /** Show unbudgeted wallets that recorded spending in this period. @param row Purpose row. @returns True when spent > 0. */ (
-                        row,
-                      ) => row.budget.spent > 0,
-                    )
-                    .map(
-                      /** Render one unbudgeted expense purpose row. @param row Purpose row. @returns Breakdown row. */ (
-                        row,
-                      ) => (
-                        <div className="overview-out-row" key={row.purpose.id}>
-                          <span>{row.purpose.name} (chưa đặt hạn mức)</span>
-                          <strong>{formatMoney(row.budget.spent)}</strong>
-                        </div>
-                      ),
-                    )}
-                  {reconciliation.pending.count > 0 &&
-                    (onOpenTransaction ? (
-                      <button
-                        type="button"
-                        className="overview-out-row overview-out-row--action"
-                        onClick={
-                          /** Open pending transactions queue in place. @returns Nothing. */ () =>
-                            setQueueModal('pending')
-                        }
-                      >
-                        <span>
-                          Chờ phân loại{' '}
-                          <small>{reconciliation.pending.count}</small>
-                        </span>
-                        <strong>
-                          {formatMoney(reconciliation.pending.total)}
-                        </strong>
-                      </button>
-                    ) : (
-                      <a
-                        className="overview-out-row overview-out-row--action"
-                        href="#/wallets/pending"
-                      >
-                        <span>
-                          Chờ phân loại{' '}
-                          <small>{reconciliation.pending.count}</small>
-                        </span>
-                        <strong>
-                          {formatMoney(reconciliation.pending.total)}
-                        </strong>
-                      </a>
-                    ))}
-                  {reconciliation.unclassified.count > 0 &&
-                    (onOpenTransaction ? (
-                      <button
-                        type="button"
-                        className="overview-out-row overview-out-row--action"
-                        onClick={
-                          /** Open unclassified transactions queue in place. @returns Nothing. */ () =>
-                            setQueueModal('unclassified')
-                        }
-                      >
-                        <span>
-                          Chưa gắn mục đích{' '}
-                          <small>{reconciliation.unclassified.count}</small>
-                        </span>
-                        <strong>
-                          {formatMoney(reconciliation.unclassified.total)}
-                        </strong>
-                      </button>
-                    ) : (
-                      <a
-                        className="overview-out-row overview-out-row--action"
-                        href="#/wallets/transactions?purposeId=unassigned&type=expense"
-                      >
-                        <span>
-                          Chưa gắn mục đích{' '}
-                          <small>{reconciliation.unclassified.count}</small>
-                        </span>
-                        <strong>
-                          {formatMoney(reconciliation.unclassified.total)}
-                        </strong>
-                      </a>
-                    ))}
-                  {reconciliation.goal.total > 0 && (
-                    <div className="overview-out-row">
-                      <span>Chi từ quỹ mục tiêu</span>
-                      <strong>{formatMoney(reconciliation.goal.total)}</strong>
-                    </div>
-                  )}
-                  {reconciliation.archived.total > 0 && (
-                    <div className="overview-out-row">
-                      <span>Ví mục đích đã lưu trữ</span>
-                      <strong>
-                        {formatMoney(reconciliation.archived.total)}
-                      </strong>
-                    </div>
-                  )}
-                  {reconciliation.otherDelta > 0 && (
-                    <div className="overview-out-row">
-                      <span>Khoản khác trong báo cáo</span>
-                      <strong>{formatMoney(reconciliation.otherDelta)}</strong>
-                    </div>
-                  )}
-                </div>
-              </details>
+              <div className="overview-out-of-budget">
+                <span>Ngoài ngân sách</span>
+                <strong>{formatMoney(reconciliation.nonBudgetTotal)}</strong>
+              </div>
+              <div className="overview-queue-actions">
+                {reconciliation.pending.count > 0 &&
+                  (onOpenTransaction ? (
+                    <button
+                      type="button"
+                      className="overview-out-row overview-out-row--action"
+                      onClick={
+                        /** Open pending transactions queue in place. @returns Nothing. */ () =>
+                          setQueueModal('pending')
+                      }
+                    >
+                      <span>
+                        Chờ phân loại{' '}
+                        <small>{reconciliation.pending.count}</small>
+                      </span>
+                    </button>
+                  ) : (
+                    <a
+                      className="overview-out-row overview-out-row--action"
+                      href="#/wallets/pending"
+                    >
+                      <span>
+                        Chờ phân loại{' '}
+                        <small>{reconciliation.pending.count}</small>
+                      </span>
+                    </a>
+                  ))}
+                {reconciliation.unclassified.count > 0 &&
+                  (onOpenTransaction ? (
+                    <button
+                      type="button"
+                      className="overview-out-row overview-out-row--action"
+                      onClick={
+                        /** Open unclassified transactions queue in place. @returns Nothing. */ () =>
+                          setQueueModal('unclassified')
+                      }
+                    >
+                      <span>
+                        Chưa gắn mục đích{' '}
+                        <small>{reconciliation.unclassified.count}</small>
+                      </span>
+                    </button>
+                  ) : (
+                    <a
+                      className="overview-out-row overview-out-row--action"
+                      href="#/wallets/transactions?purposeId=unassigned&type=expense"
+                    >
+                      <span>
+                        Chưa gắn mục đích{' '}
+                        <small>{reconciliation.unclassified.count}</small>
+                      </span>
+                    </a>
+                  ))}
+              </div>
               {!periodTotalIncomplete && (
                 <div className="overview-out-total">
                   <span>Tổng chi trong kỳ</span>
@@ -871,138 +759,25 @@ export function OverviewPage({
                           /** Render one recent transaction row. @param tx Transaction record. @returns Interactive transaction list row. */ (
                             tx,
                           ) => {
-                            const purpose = purposeMap.get(tx.purposeId);
-                            const iconName = tx.internal
-                              ? 'swap'
-                              : purpose
-                                ? getWalletIconName(purpose)
-                                : tx.type === 'income'
-                                  ? 'income'
-                                  : 'expense';
-                            const color = tx.internal
-                              ? 'var(--ink-3)'
-                              : tx.type === 'income'
-                                ? 'var(--pos)'
-                                : purpose
-                                  ? displayColor(purpose.color, activeTheme)
-                                  : 'var(--brand)';
-                            const sourceLabel =
-                              sourceNames.get(tx.sourceId) ?? '';
-                            const subLabel = tx.internal
-                              ? (transferDirections.get(tx.transferId ?? '') ??
-                                sourceLabel)
-                              : [purpose?.name, sourceLabel]
-                                  .filter(Boolean)
-                                  .join(' · ');
-                            const pending = isActivePendingTransaction(
-                              state,
-                              tx,
-                            );
-                            const label =
-                              !tx.internal &&
-                              tx.type === 'expense' &&
-                              /^MOMO-CASHIN-/i.test(tx.note ?? '')
-                                ? 'Nạp tiền MoMo'
-                                : !tx.internal &&
-                                    tx.type === 'income' &&
-                                    /chuyen tien\s+[a-z0-9]+\/\d+$/i.test(
-                                      tx.note ?? '',
-                                    )
-                                  ? 'Nhận chuyển khoản'
-                                  : tx.note ||
-                                    (tx.internal
-                                      ? transferLegLabel(tx.type)
-                                      : 'Giao dịch');
-                            const signedAmount = `${tx.type === 'income' ? '+' : '−'}${formatMoney(tx.amount)}`;
                             return (
                               <li key={tx.id}>
-                                {onOpenTransaction ? (
-                                  <button
-                                    type="button"
-                                    className={`recent-tx-row${newIds.has(tx.id) ? ' is-new' : ''}`}
-                                    aria-label={
-                                      tx.internal
-                                        ? [label, subLabel, signedAmount]
-                                            .filter(Boolean)
-                                            .join(', ')
-                                        : undefined
-                                    }
-                                    onClick={
-                                      /** Open transaction modal in place without leaving Overview. @returns No value. */ () =>
-                                        onOpenTransaction(tx.id)
-                                    }
-                                  >
-                                    <span
-                                      className="overview-tx-icon"
-                                      style={{ '--c': color } as CSSProperties}
-                                    >
-                                      <Icon name={iconName} />
-                                    </span>
-                                    <span className="overview-tx-meta">
-                                      <strong title={tx.note || undefined}>
-                                        {label}
-                                      </strong>
-                                      {(subLabel || pending) && (
-                                        <small>
-                                          {[
-                                            subLabel,
-                                            pending ? 'Chờ phân loại' : '',
-                                          ]
-                                            .filter(Boolean)
-                                            .join(' · ')}
-                                        </small>
-                                      )}
-                                    </span>
-                                    <strong
-                                      className={`overview-tx-amount${tx.type === 'income' && !tx.internal ? ' income' : ''}`}
-                                    >
-                                      {signedAmount}
-                                    </strong>
-                                  </button>
-                                ) : (
-                                  <a
-                                    className={`recent-tx-row${newIds.has(tx.id) ? ' is-new' : ''}`}
-                                    aria-label={
-                                      tx.internal
-                                        ? [label, subLabel, signedAmount]
-                                            .filter(Boolean)
-                                            .join(', ')
-                                        : undefined
-                                    }
-                                    href={
-                                      isActivePendingTransaction(state, tx)
-                                        ? `#/wallets/pending?transactionId=${tx.id}`
-                                        : `#/wallets/manage?transactionId=${tx.id}`
-                                    }
-                                  >
-                                    <span
-                                      className="overview-tx-icon"
-                                      style={{ '--c': color } as CSSProperties}
-                                    >
-                                      <Icon name={iconName} />
-                                    </span>
-                                    <span className="overview-tx-meta">
-                                      <strong title={tx.note || undefined}>
-                                        {label}
-                                      </strong>
-                                      {(subLabel || pending) && (
-                                        <small>
-                                          {[
-                                            subLabel,
-                                            pending ? 'Chờ phân loại' : '',
-                                          ]
-                                            .filter(Boolean)
-                                            .join(' · ')}
-                                        </small>
-                                      )}
-                                    </span>
-                                    <strong
-                                      className={`overview-tx-amount${tx.type === 'income' && !tx.internal ? ' income' : ''}`}
-                                    >
-                                      {signedAmount}
-                                    </strong>
-                                  </a>
-                                )}
+                                <RecentTransactionRow
+                                  tx={tx}
+                                  purpose={purposeMap.get(tx.purposeId)}
+                                  sourceLabel={
+                                    sourceNames.get(tx.sourceId) ?? ''
+                                  }
+                                  direction={transferDirections.get(
+                                    tx.transferId ?? '',
+                                  )}
+                                  activeTheme={activeTheme}
+                                  pending={isActivePendingTransaction(
+                                    state,
+                                    tx,
+                                  )}
+                                  isNew={newIds.has(tx.id)}
+                                  onOpenTransaction={onOpenTransaction}
+                                />
                               </li>
                             );
                           },

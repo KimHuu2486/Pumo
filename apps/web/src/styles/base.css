@@ -64,18 +64,8 @@ textarea {
   outline-offset: 2px;
 }
 
-.tabular,
-.amount,
-.currency-num {
+.amount {
   font-variant-numeric: tabular-nums;
-}
-
-.currency-unit {
-  font-size: 0.62em;
-  color: var(--muted);
-  font-weight: 500;
-  margin-left: 0.14em;
-  vertical-align: baseline;
 }
 
 .icon {

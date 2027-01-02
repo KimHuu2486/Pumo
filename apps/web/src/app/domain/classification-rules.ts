@@ -1,5 +1,6 @@
 /** Purpose: Provide pure keyword classification rule helpers (suggest-only, never auto-commit) and unused purpose checks. */
 import type { ClassificationRule, LedgerState } from '../models/index';
+import { escapeRegExp } from './text';
 
 export const MIN_RULE_PATTERN_LENGTH = 3;
 export const MAX_RULE_PATTERN_LENGTH = 100;
@@ -96,11 +97,6 @@ export function suggestRulePattern(note: string | undefined): string {
     );
   cleaned = tokens.slice(0, 3).join(' ').slice(0, MAX_RULE_PATTERN_LENGTH);
   return cleaned.length >= MIN_RULE_PATTERN_LENGTH ? cleaned : '';
-}
-
-/** Escapes a literal pattern for use inside a RegExp. @param value Raw normalized text. @returns Escaped regex source. */
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 /** Checks whether a normalized bank note matches a normalized rule pattern without short-word false positives.

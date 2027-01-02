@@ -1,6 +1,7 @@
 /** Purpose: Match wallet labels locally to plain text abbreviations.
  * Bank names and codes from https://api.vietqr.io/v2/banks.
  */
+import { foldVietnamese } from '../../app/domain/text';
 import aliases from './bank-aliases.json';
 
 import type { Wallet } from './wallet-types';
@@ -10,12 +11,7 @@ import type { Wallet } from './wallet-types';
  * @returns Exact lookup key with accents and common bank prefixes removed.
  */
 function bankKey(value: string): string {
-  return value
-    .split('·', 1)[0]!
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .replaceAll('đ', 'd')
+  return foldVietnamese(value.split('·', 1)[0]!)
     .trim()
     .replace(/^(?:ngan hang|nh)\s+/, '')
     .replace(/^(?:tmcp|tnhh mtv)\s+/, '')

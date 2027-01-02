@@ -203,6 +203,39 @@ describe(
     );
 
     it(
+      'keeps sandbox checkbox unchanged and shows an alert when localStorage write fails',
+      /** Checks that Zalo preserves strict sandbox storage error reporting. @returns Completion. */ async () => {
+        mockApiMode.value = false;
+        const key = 'pumo.sandbox.zalo-bot.v1.acc-1';
+        localStorage.setItem(key, JSON.stringify({ linked: true }));
+        const { container, root } = await mountCard();
+        const box = container.querySelector(
+          'input[type="checkbox"]',
+        ) as HTMLInputElement;
+        expect(box.checked).toBe(false);
+        const setItemSpy = vi.spyOn(localStorage, 'setItem').mockImplementation(
+          /** Throws a quota error to simulate failed persistence. @returns Never. */ () => {
+            throw new Error('quota');
+          },
+        );
+        try {
+          await act(
+            /** Attempts to enable preview alerts when storage rejects writes. @returns Nothing. */ () => {
+              box.click();
+            },
+          );
+        } finally {
+          setItemSpy.mockRestore();
+        }
+        expect(box.checked).toBe(false);
+        expect(
+          container.querySelector('[role="alert"]')?.textContent,
+        ).toContain('Chưa lưu được tùy chọn cảnh báo Zalo. Vui lòng thử lại.');
+        root.unmount();
+      },
+    );
+
+    it(
       'shows linked status and calls unlink endpoint',
       /** Asserts unlinking updates UI back to unlinked state. @returns Completion. */ async () => {
         mockFetchStatus.mockResolvedValue({

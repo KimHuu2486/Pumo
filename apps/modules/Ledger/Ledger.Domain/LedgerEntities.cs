@@ -639,10 +639,6 @@ public sealed class ClassificationRule
         string.Join(' ', (raw ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
             .Normalize(System.Text.NormalizationForm.FormC);
 
-    /// <summary>Trims, collapses whitespace and normalizes a keyword rule pattern for case-insensitive matching.</summary>
-    public static string NormalizePattern(string raw) =>
-        CollapseAndNormalize(raw).ToUpperInvariant();
-
     /// <summary>Validates a keyword rule pattern and rejects short, invisible or overly generic banking tokens.</summary>
     public static (string Clean, string Normalized) ValidatePattern(string? raw)
     {

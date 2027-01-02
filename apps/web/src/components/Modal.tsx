@@ -38,15 +38,22 @@ export function Modal({
     return JSON.stringify(
       Array.from(
         dialog.querySelectorAll<
-          HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
-        >('input:not([type=hidden]),textarea,select'),
+          | HTMLInputElement
+          | HTMLTextAreaElement
+          | HTMLSelectElement
+          | HTMLButtonElement
+        >(
+          'input:not([type=hidden]),textarea,select,button[data-track-draft][aria-pressed]',
+        ),
         /** Capture the visible input state. @param input Draft control. @returns Current value or check state. */ (
           input,
         ) =>
-          input instanceof HTMLInputElement &&
-          (input.type === 'checkbox' || input.type === 'radio')
-            ? input.checked
-            : input.value,
+          input instanceof HTMLButtonElement
+            ? input.getAttribute('aria-pressed')
+            : input instanceof HTMLInputElement &&
+                (input.type === 'checkbox' || input.type === 'radio')
+              ? input.checked
+              : input.value,
       ),
     );
   }
@@ -127,13 +134,20 @@ export function Modal({
   );
 
   useEffect(
+    /** Capture draft values without reopening the dialog when protection changes. @returns Nothing. */ () => {
+      const dialog = dialogRef.current;
+      if (protectDraft && dialog) initialFields.current = fields(dialog);
+    },
+    [protectDraft],
+  );
+
+  useEffect(
     /** Open the native dialog and wire Escape cancel, native close and backdrop dismiss handlers. @returns Event listener cleanup. */ () => {
       const dialog = dialogRef.current;
       if (!dialog) {
         return;
       }
 
-      if (protectDraft) initialFields.current = fields(dialog);
       dismissedRef.current = false;
       closingRef.current = false;
       if (!dialog.open && typeof dialog.showModal === 'function') {

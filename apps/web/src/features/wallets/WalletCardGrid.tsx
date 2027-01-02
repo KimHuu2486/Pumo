@@ -1,5 +1,11 @@
 /** Purpose: Render source, purpose, and archived wallet card grids with explicit props and callbacks. */
-import { type ReactNode, type JSX, type RefObject } from 'react';
+import { MetaDivider } from '../../components/MetaDivider';
+import {
+  type CSSProperties,
+  type ReactNode,
+  type JSX,
+  type RefObject,
+} from 'react';
 
 import { apiMode } from '../../app/data/api-client';
 import { useActiveTheme } from '../../hooks/useActiveTheme';
@@ -66,6 +72,7 @@ function WalletActivity({
   children: ReactNode;
   ledger: LedgerState;
 }): JSX.Element | null {
+  const theme = useActiveTheme();
   if (!rows.length) return <div className="wallet-no-activity">{children}</div>;
   const latest = [...rows]
     .sort(
@@ -92,37 +99,46 @@ function WalletActivity({
       {latest.map(
         /** Render one entry. @param tx Ledger entry. @returns An activity row. */ (
           tx,
-        ) => (
-          <div className="wallet-entry" key={tx.id}>
-            <i
-              className="wallet-entry-icon"
-              data-kind={tx.internal ? 'transfer' : tx.type}
-            >
-              <Icon
-                name={
-                  tx.internal
-                    ? 'swap'
-                    : walletIcon(
-                        ledger.purposes.find(
-                          /** Match entry purpose. @param purpose Wallet. @returns Whether related. */ (
-                            purpose,
-                          ) => purpose.id === tx.purposeId,
-                        )?.icon ?? 'wallet',
-                      )
+        ) => {
+          const purpose = tx.internal
+            ? undefined
+            : ledger.purposes.find(
+                /** Match the transaction purpose. @param item Purpose wallet. @returns Whether related. */ (
+                  item,
+                ) => item.id === tx.purposeId,
+              );
+          return (
+            <div className="wallet-entry" key={tx.id}>
+              <i
+                className="wallet-entry-icon"
+                data-purpose={purpose?.id}
+                data-kind={tx.internal ? 'transfer' : tx.type}
+                style={
+                  purpose
+                    ? ({
+                        '--wallet-color': displayColor(purpose.color, theme),
+                      } as CSSProperties)
+                    : undefined
                 }
-              />
-            </i>
-            <span title={tx.note || undefined}>{entryTitle(tx)}</span>
-            <time dateTime={tx.occurredAt}>
-              {formatDate(tx.occurredAt.slice(0, 10)).slice(0, 5)}
-            </time>
+              >
+                <Icon
+                  name={
+                    tx.internal ? 'swap' : walletIcon(purpose?.icon ?? 'wallet')
+                  }
+                />
+              </i>
+              <span title={tx.note || undefined}>{entryTitle(tx)}</span>
+              <time dateTime={tx.occurredAt}>
+                {formatDate(tx.occurredAt.slice(0, 10)).slice(0, 5)}
+              </time>
 
-            <strong className={tx.type === 'income' ? 'money-positive' : ''}>
-              {tx.type === 'income' ? '+' : '−'}
-              {formatMoney(tx.amount)}
-            </strong>
-          </div>
-        ),
+              <strong className={tx.type === 'income' ? 'money-positive' : ''}>
+                {tx.type === 'income' ? '+' : '−'}
+                {formatMoney(tx.amount)}
+              </strong>
+            </div>
+          );
+        },
       )}
     </div>
   );
@@ -311,7 +327,8 @@ function PurposeIncome({
       <p className="purpose-details">
         {latest ? (
           <>
-            Gần nhất <strong>{formatMoney(latest.amount)}</strong> ·{' '}
+            Gần nhất <strong>{formatMoney(latest.amount)}</strong>
+            <MetaDivider />
             {formatDate(latest.occurredAt.slice(0, 10))}
           </>
         ) : (

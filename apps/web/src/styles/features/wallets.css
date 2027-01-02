@@ -93,43 +93,17 @@
   font-variant-numeric: tabular-nums;
   color: var(--ink);
 }
-
-.phase2-wallet:has(.source-balance) {
-  container-type: inline-size;
-}
-.source-balance {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
-  min-height: 68px;
-}
-.source-balance > div {
-  max-width: 100%;
-  overflow-wrap: anywhere;
-}
-.source-balance .wallet-card-balance {
-  font-size: clamp(23px, 6.2cqi, 32px);
-  line-height: 1.22;
-  letter-spacing: -0.035em;
-}
 .wallet-sparkline {
   display: block;
   width: clamp(100px, 39%, 210px);
   height: auto;
   aspect-ratio: 196 / 68;
 }
-.wallet-delta,
 .wallet-empty-note {
   margin: 5px 0 0;
   color: var(--muted);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
-}
-.wallet-delta span {
-  color: var(--ink-2);
-  font-weight: 550;
 }
 .wallet-inbox .ledger-amount {
   font-weight: 600;
@@ -141,7 +115,6 @@
   font-weight: 450;
 }
 @container (max-width:310px) {
-  .wallet-delta,
   .wallet-empty-note {
     font-size: 12px;
   }
@@ -659,12 +632,6 @@
   font-size: 20px;
   line-height: 1;
 }
-.wallet-row-panel .source-balance {
-  min-height: 0;
-}
-.wallet-row-panel .source-balance .caption {
-  margin: 0;
-}
 .wallet-row-panel .wallet-sparkline {
   max-height: 60px;
 }
@@ -729,13 +696,6 @@
 .wallet-group .wallet-card-footer .icon {
   width: 15px;
   height: 15px;
-}
-
-.wallet-group .wallet-delta[data-direction='up'] span {
-  color: var(--pos);
-}
-.wallet-group .wallet-delta[data-direction='down'] span {
-  color: var(--neg);
 }
 .wallet-collection .wallet-card-footer-actions button {
   font-size: 12px;
@@ -1256,11 +1216,74 @@
     max-height: min(380px, 55dvh);
     padding: 6px;
   }
+  select.transaction-target:has([data-amount])::picker(select) {
+    position-area: block-end span-inline-start;
+    justify-self: end;
+    position-try-fallbacks:
+      flip-block,
+      flip-inline,
+      flip-block flip-inline;
+  }
   .ledger-history-filter-form select.transaction-target::picker(select) {
     position-area: block-end span-inline-start;
     position-try-fallbacks: flip-block;
     justify-self: end;
     inline-size: min(320px, calc(100vw - 32px));
+  }
+  select:has(.wallet-choice)::picker(select),
+  select.transaction-target:has([data-amount])::picker(select) {
+    inline-size: max(anchor-size(width), min(350px, calc(100vw - 32px)));
+    position-try-fallbacks:
+      flip-inline,
+      flip-block,
+      flip-block flip-inline;
+  }
+  select:not([multiple], [size]) option.wallet-choice,
+  select.transaction-target:not([multiple], [size]) option[data-amount] {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) fit-content(52%);
+    gap: 8px;
+    min-height: 46px;
+    padding: 7px 9px;
+    font-size: 14px;
+  }
+  option:is(.wallet-choice, [data-amount]):not(:checked)::checkmark {
+    display: none;
+  }
+  option:is(.wallet-choice, [data-amount]):checked::checkmark {
+    grid-column: 4;
+    grid-row: 1;
+  }
+  .wallet-choice .choice-icon {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    background: color-mix(in srgb, currentColor 13%, transparent);
+    border-radius: 9px;
+  }
+  .choice-icon svg {
+    width: 17px;
+    height: 17px;
+  }
+  .choice-money span {
+    display: none;
+  }
+  option[data-amount]::after {
+    content: attr(data-amount);
+  }
+  .choice-money,
+  option[data-amount]::after {
+    grid-column: 3;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--ink-2);
+  }
+  option:checked .choice-money,
+  option[data-amount]:checked::after {
+    color: var(--brand-text);
   }
   select.transaction-target optgroup {
     font: inherit;
@@ -1288,18 +1311,6 @@
     flex: none;
     border-radius: 50%;
     background: var(--target-color, var(--brand));
-  }
-  select.transaction-target option[data-balance]::after {
-    content: attr(data-balance);
-    white-space: nowrap;
-    margin-left: auto;
-    font-size: 12px;
-    color: var(--muted);
-    font-weight: 500;
-    font-variant-numeric: tabular-nums;
-  }
-  select.transaction-target option[data-balance]::checkmark {
-    margin-inline-start: 0;
   }
   select.transaction-target optgroup option:checked {
     color: var(--brand-text);
@@ -1633,18 +1644,18 @@
   margin: 5px 0 0;
 }
 
-.wallet-summary-line .wallet-icon-pill {
+:is(.wallet-summary-line .wallet-icon-pill, .plan-row-icon) {
   border-radius: 50%;
   background: color-mix(in srgb, var(--wallet-color) 78%, #14271f);
   color: white;
 }
-.wallet-summary-line .wallet-icon-pill .icon {
+:is(.wallet-summary-line .wallet-icon-pill, .plan-row-icon) .icon {
   width: 22px;
   height: 22px;
   stroke-width: 1.8;
 }
 @media (max-width: 767px) {
-  .wallet-summary-line .wallet-icon-pill .icon {
+  :is(.wallet-summary-line .wallet-icon-pill, .plan-row-icon) .icon {
     width: 19px;
     height: 19px;
   }
@@ -1783,6 +1794,10 @@
   background: var(--surface-2);
   color: var(--ink-2);
 }
+.wallet-entry-icon[data-kind='expense'][data-purpose] {
+  background: color-mix(in srgb, var(--wallet-color) 14%, transparent);
+  color: var(--wallet-color);
+}
 .wallet-entry-icon[data-kind='income'] {
   background: var(--brand-soft);
   color: var(--brand-text);
@@ -1815,11 +1830,15 @@
   margin: 8px 0;
 }
 @container (min-width:650px) {
-  .wallet-insights:has(.wallet-activity) {
+  .wallet-insights:has(.wallet-activity):not(:has(.wallet-empty-budget)) {
     grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
     gap: 32px;
   }
-  .wallet-activity {
+  .wallet-insights:has(.wallet-empty-budget) .wallet-activity {
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
+  }
+  .wallet-insights:not(:has(.wallet-empty-budget)) .wallet-activity {
     padding-left: 32px;
     border-left: 1px solid var(--line);
   }
@@ -1841,15 +1860,6 @@
   .wallet-flow-numbers strong {
     font-size: 15px;
   }
-}
-.wallet-memo {
-  font-size: 12px;
-  overflow-wrap: anywhere;
-  color: var(--ink-2);
-}
-.wallet-memo summary {
-  cursor: pointer;
-  color: var(--brand-text);
 }
 .history-card .history-meta-bar {
   display: flex;

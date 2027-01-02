@@ -354,6 +354,14 @@ describe(
         expect(fetchLedgerReportMock).not.toHaveBeenCalled();
         const summary = container.querySelector('.phase2-summary');
         expect(summary?.textContent).toContain('10.000');
+        await submitComparison(container, {
+          from: '2026-11-01',
+          to: '2026-11-11',
+        });
+        expect(
+          container.querySelector('[role="alert"]')?.textContent,
+        ).toContain('khác kỳ đang xem');
+        expect(container.querySelector('.comparison-results')).toBeNull();
       },
     );
 

@@ -758,7 +758,7 @@ test.describe(
         );
 
         const marketCard = page
-          .locator('article.recurring-row')
+          .locator('article.rc-entry')
           .filter({ hasText: 'Đi siêu thị định kỳ' });
         await marketCard.getByRole('button', { name: 'Xử lý kỳ' }).click();
         const dialog = page.getByRole('dialog');
@@ -815,7 +815,7 @@ test.describe(
         await page.reload();
 
         const goalCard = page
-          .locator('article.recurring-row')
+          .locator('article.rc-entry')
           .filter({ hasText: 'Góp quỹ dự phòng' });
         await goalCard.getByRole('button', { name: 'Xử lý kỳ' }).click();
         const goalDialog = page.getByRole('dialog');

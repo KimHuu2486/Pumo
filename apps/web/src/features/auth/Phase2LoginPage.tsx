@@ -11,7 +11,7 @@ import { TelegramLoginButton } from './TelegramLoginButton';
 import { Field } from '../../components/FormField';
 import { PasswordInput } from '../../components/PasswordInput';
 import { BrandLogo } from '../../components/BrandLogo';
-import pumi from '../../assets/pumi-card.png';
+import { PumiMascot } from '../../components/PumiMascot';
 interface LoginProps {
   dispatch: AccountDispatch;
   onAuthenticated?: () => void;
@@ -104,7 +104,10 @@ export function Phase2LoginPage({
             chi tiêu chủ động.
           </h1>
 
-          <img src={pumi} alt="Pumi, trợ lý tài chính màu xanh" />
+          <PumiMascot
+            className="login-mascot"
+            label="Pumi, trợ lý tài chính màu xanh"
+          />
         </section>
         <section className="login-form-area">
           <form className="login-form" noValidate onSubmit={submit}>

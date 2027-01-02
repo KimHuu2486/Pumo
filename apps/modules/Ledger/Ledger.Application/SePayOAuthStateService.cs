@@ -1,7 +1,6 @@
 // Purpose: Sign/verify SePay OAuth 2.0 state parameters and validate allowed callback redirect URIs.
 using System.Globalization;
 using System.Security.Cryptography;
-using System.Text;
 using Pumo.Shared;
 
 namespace Pumo.Ledger;
@@ -10,7 +9,7 @@ namespace Pumo.Ledger;
 public sealed class SePayOAuthStateService
 {
     private static readonly TimeSpan StateLifetime = TimeSpan.FromMinutes(10);
-    private readonly byte[] _signingKeyBytes;
+    private readonly OAuthStateSigner _signer;
     private readonly HashSet<string> _allowedOrigins;
     private readonly HashSet<string> _explicitUris;
     private readonly bool _isDevelopment;
@@ -24,35 +23,9 @@ public sealed class SePayOAuthStateService
         bool isDevelopment = false)
     {
         _ = publicWebhookBaseUrl;
-        _signingKeyBytes = SHA256.HashData(Encoding.UTF8.GetBytes($"pumo.sepay.oauth.state.v1:{stateSigningKey}"));
-        _allowedOrigins = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (allowedRedirectOrigins is not null)
-        {
-            foreach (var rawOrigin in allowedRedirectOrigins)
-            {
-                if (Uri.TryCreate(rawOrigin?.Trim(), UriKind.Absolute, out var parsedOrigin) &&
-                    (parsedOrigin.Scheme == Uri.UriSchemeHttps || parsedOrigin.Scheme == Uri.UriSchemeHttp))
-                {
-                    _allowedOrigins.Add(parsedOrigin.GetLeftPart(UriPartial.Authority));
-                }
-            }
-        }
-
-        _explicitUris = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (allowedRedirectUris is not null)
-        {
-            foreach (var rawUri in allowedRedirectUris)
-            {
-                if (Uri.TryCreate(rawUri?.Trim(), UriKind.Absolute, out var parsedUri) &&
-                    (parsedUri.Scheme == Uri.UriSchemeHttps || parsedUri.Scheme == Uri.UriSchemeHttp) &&
-                    string.IsNullOrEmpty(parsedUri.Query) &&
-                    string.IsNullOrEmpty(parsedUri.Fragment))
-                {
-                    _explicitUris.Add(parsedUri.AbsoluteUri);
-                }
-            }
-        }
-
+        _signer = new OAuthStateSigner("pumo.sepay.oauth.state.v1", stateSigningKey);
+        _allowedOrigins = OAuthStateSigner.NormalizeOrigins(allowedRedirectOrigins);
+        _explicitUris = OAuthStateSigner.NormalizeExplicitUris(allowedRedirectUris);
         _isDevelopment = isDevelopment;
     }
 
@@ -98,12 +71,9 @@ public sealed class SePayOAuthStateService
     public string BuildState(Guid ownerId, string redirectUri, DateTimeOffset now)
     {
         var expiresUnix = now.Add(StateLifetime).ToUnixTimeSeconds();
-        var nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(12)).ToLowerInvariant();
-        var redirectHash = Base64UrlEncode(SHA256.HashData(Encoding.UTF8.GetBytes(redirectUri)));
-        var payload = $"{ownerId:N}|{expiresUnix}|{nonce}|{redirectHash}";
-        var encodedPayload = Base64UrlEncode(Encoding.UTF8.GetBytes(payload));
-        var signature = Base64UrlEncode(HMACSHA256.HashData(_signingKeyBytes, Encoding.UTF8.GetBytes(encodedPayload)));
-        return $"{encodedPayload}.{signature}";
+        var nonce = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(12));
+        var redirectHash = OAuthStateSigner.HashRedirectUri(redirectUri);
+        return _signer.SignPayload($"{ownerId:N}|{expiresUnix}|{nonce}|{redirectHash}");
     }
 
     /// <summary>Verifies an OAuth state token for the expected owner and redirect URI, throwing on tamper or expiry.</summary>
@@ -118,34 +88,7 @@ public sealed class SePayOAuthStateService
     /// <summary>Returns whether a signed OAuth state token is valid for the expected owner, redirect URI and timestamp.</summary>
     public bool VerifyState(string? state, Guid expectedOwnerId, string expectedRedirectUri, DateTimeOffset now)
     {
-        if (string.IsNullOrWhiteSpace(state))
-        {
-            return false;
-        }
-
-        var dot = state.IndexOf('.');
-        if (dot <= 0 || dot >= state.Length - 1)
-        {
-            return false;
-        }
-
-        var encodedPayload = state[..dot];
-        var suppliedSignature = state[(dot + 1)..];
-        var expectedSignature = Base64UrlEncode(HMACSHA256.HashData(_signingKeyBytes, Encoding.UTF8.GetBytes(encodedPayload)));
-        var expectedSigBytes = Encoding.ASCII.GetBytes(expectedSignature);
-        var suppliedSigBytes = Encoding.ASCII.GetBytes(suppliedSignature);
-        if (expectedSigBytes.Length != suppliedSigBytes.Length ||
-            !CryptographicOperations.FixedTimeEquals(expectedSigBytes, suppliedSigBytes))
-        {
-            return false;
-        }
-
-        string payload;
-        try
-        {
-            payload = Encoding.UTF8.GetString(Base64UrlDecode(encodedPayload));
-        }
-        catch (FormatException)
+        if (!_signer.TryVerifyPayload(state, out var payload))
         {
             return false;
         }
@@ -160,22 +103,6 @@ public sealed class SePayOAuthStateService
             return false;
         }
 
-        var expectedRedirectHash = Base64UrlEncode(SHA256.HashData(Encoding.UTF8.GetBytes(expectedRedirectUri)));
-        return string.Equals(parts[3], expectedRedirectHash, StringComparison.Ordinal);
-    }
-
-    private static string Base64UrlEncode(byte[] bytes) =>
-        Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
-
-    private static byte[] Base64UrlDecode(string input)
-    {
-        var padded = input.Replace('-', '+').Replace('_', '/');
-        padded = (padded.Length % 4) switch
-        {
-            2 => padded + "==",
-            3 => padded + "=",
-            _ => padded
-        };
-        return Convert.FromBase64String(padded);
+        return string.Equals(parts[3], OAuthStateSigner.HashRedirectUri(expectedRedirectUri), StringComparison.Ordinal);
     }
 }

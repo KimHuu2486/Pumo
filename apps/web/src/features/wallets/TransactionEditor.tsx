@@ -15,6 +15,7 @@ export type TransactionDraft = Extract<
 interface EditorProps {
   ledger: LedgerState;
   initial?: Partial<TransactionDraft>;
+  recurring?: boolean;
   onSave: (command: FinanceCommand) => Promise<void>;
   onClose: () => void;
 }
@@ -23,6 +24,7 @@ interface EditorProps {
 export function TransactionEditor({
   ledger,
   initial,
+  recurring = false,
   onSave,
   onClose,
 }: EditorProps): JSX.Element {
@@ -58,7 +60,7 @@ export function TransactionEditor({
   return (
     <TransactionFormCore
       state={ledger}
-      variant="editor"
+      variant={recurring ? 'recurring' : 'editor'}
       showTime
       initialKind={initialKind}
       initialAmount={initial?.amount ? initial.amount.toString() : ''}

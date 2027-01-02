@@ -148,7 +148,7 @@ public sealed class DraftWorkflowTests
         await zalo.DeleteLinkAsync(zaloOwner, default);
 
         var owner = Guid.NewGuid();
-        var hash = TelegramBotLinkCodeGenerator.HashCode(owner.ToString());
+        var hash = BotLinkCodeGenerator.HashCode("pumo-telegram-bot", owner.ToString());
         await telegram.UpsertLinkCodeAsync(new TelegramBotLinkCode
             { UserId = owner, CodeHash = hash, CreatedAt = now, ExpiresAt = now.AddMinutes(1) }, default);
         var claims = await Task.WhenAll(telegram.ConsumeCodeAsync(owner, hash, now, default),

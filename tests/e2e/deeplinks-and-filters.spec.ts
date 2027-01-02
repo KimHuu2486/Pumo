@@ -7,6 +7,7 @@ import {
   confirmPreview,
   login,
   pinDemoClock,
+  quickAddButton,
 } from './prototype-helpers';
 
 /** Verify direct receipt upload links still open the file picker view. @param context Browser fixture. @returns Verified deep-link. */
@@ -63,7 +64,7 @@ async function calendarPresets({ page }: { page: Page }): Promise<void> {
 
   await page.goto('./#/recurring');
   await page.getByRole('button', { name: '7 ngày tới', exact: true }).click();
-  await expect(page.locator('.recurring-row').first()).toBeVisible();
+  await expect(page.locator('.rc-entry').first()).toBeVisible();
 }
 test(
   'history and recurring filters compute week, month and 7-day ranges dynamically',
@@ -131,7 +132,10 @@ async function reportBreakdownDrilldownAndLegacyFilter({
 
   // 1. Record a goal-funded expense for Quỹ dự phòng (goal-reserve) in place on /goals
   await cardByHeading(page, 'Quỹ dự phòng')
-    .getByRole('button', { name: 'Chi từ mục tiêu', exact: true })
+    .locator('.goal-disclosure > summary')
+    .click();
+  await cardByHeading(page, 'Quỹ dự phòng')
+    .getByRole('button', { name: 'Ghi khoản chi', exact: true })
     .click();
   await expect(page).toHaveURL(/#\/goals/);
   await page.getByLabel('Số tiền', { exact: true }).fill('25000');
@@ -245,3 +249,44 @@ test(
   'history controls filter notes and remove active conditions',
   historyControls,
 );
+
+/** Verify that backdating never reuses the active budget. @param context Browser fixture. @returns Completed assertions. */
+async function bookingPeriodChoices({ page }: { page: Page }): Promise<void> {
+  await pinDemoClock(page);
+  await login(page);
+  await quickAddButton(page).click();
+  const option = page.locator('#target option').filter({ hasText: 'Ăn uống' });
+  await expect(option).toHaveAttribute('data-amount', /Còn 440.000/);
+  await page.locator('#target').selectOption({ label: 'Ăn uống' });
+  await page.locator('#amount').fill('500000');
+  const warning = page.getByText(/Khoản chi vượt ngân sách còn lại/);
+  await expect(warning).toBeVisible();
+  await page.locator('#date').fill('2025-01-01');
+  await expect(option).not.toHaveAttribute('data-amount', /.+/);
+  await expect(warning).toHaveCount(0);
+  await page.locator('#date').fill('2026-11-11');
+  await expect(warning).toBeVisible();
+}
+test(
+  'transaction hints follow the selected booking period',
+  bookingPeriodChoices,
+);
+
+/** Verify old links open the summary without the automatic comparison detail. @param context Browser fixture. @returns Completed assertions. */
+async function reportSummaryOnly({ page }: { page: Page }) {
+  await pinDemoClock(page);
+  await login(page, '/reports');
+  for (const view of ['spending', 'trends']) {
+    await page.goto('./#/reports?from=2026-11-06&to=2026-11-10&view=' + view);
+    await expect(page.locator('.report-context strong')).toContainText(
+      '1.240.000',
+    );
+    await expect(page.locator('.report-context')).not.toContainText('So với');
+    await expect(page.locator('.report-nav')).toHaveCount(0);
+    await expect(page.locator('.report-context button')).toContainText(
+      'Hỏi Pumi',
+    );
+    await expect(page.locator('.phase2-comparison')).toBeVisible();
+  }
+}
+test('report summary only for legacy report links', reportSummaryOnly);

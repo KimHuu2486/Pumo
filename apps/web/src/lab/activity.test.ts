@@ -13,7 +13,7 @@ import {
   useArchiveStatus,
   clearActivity,
 } from './activity';
-import { createTracingSandboxGateway } from './tracing-workspace-gateway';
+import { createLabSandboxGateway } from './lab-sandbox-gateway';
 import { archive, hasCredentials, retain } from './request-archive';
 import { matchingIds } from './HistoryFilters';
 import { core } from './api-catalog';
@@ -31,7 +31,7 @@ beforeEach(
 it(
   'captures field values once and resets history with the workspace',
   /** Compare observed wallet creation and an unrelated subsequent write. @returns Completion. */ async () => {
-    const gateway = withActivity(createTracingSandboxGateway('lab-inspector:'));
+    const gateway = withActivity(createLabSandboxGateway('lab-inspector:'));
     const first = await gateway.load();
     const command: FinanceCommand = {
       type: 'createSource',
@@ -345,7 +345,7 @@ it(
   'toggles pin deterministically across rapid repeated calls',
   /** Confirms togglePin reads current row state instead of stale entry. @returns Nothing. */ async () => {
     installMemoryIndexedDb();
-    const gateway = withActivity(createTracingSandboxGateway('lab-pin:'));
+    const gateway = withActivity(createLabSandboxGateway('lab-pin:'));
     const state = await gateway.load();
     const endpoint = core.find(
       /** Pick a sandbox endpoint. @param item Endpoint contract. @returns Eligibility. */ (
@@ -373,7 +373,7 @@ it(
   'clears all profile buckets from IndexedDB on resetSandbox all',
   /** Verifies reset clears other profiles even when active profile changed. @returns Completion. */ async () => {
     const db = installMemoryIndexedDb();
-    const gateway = withActivity(createTracingSandboxGateway('lab-reset:'));
+    const gateway = withActivity(createLabSandboxGateway('lab-reset:'));
     const state = await gateway.load();
     const endpoint = core.find(
       /** Pick a sandbox endpoint. @param item Endpoint contract. @returns Eligibility. */ (
@@ -420,7 +420,7 @@ it(
       globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
     ).IS_REACT_ACT_ENVIRONMENT = true;
     const db = installMemoryIndexedDb();
-    const gateway = withActivity(createTracingSandboxGateway('lab-recover:'));
+    const gateway = withActivity(createLabSandboxGateway('lab-recover:'));
     const state = await gateway.load();
     const endpoint = core.find(
       /** Pick a sandbox endpoint. @param item Endpoint contract. @returns Eligibility. */ (

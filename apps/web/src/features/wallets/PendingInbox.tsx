@@ -1,9 +1,11 @@
 /** Purpose: Review pending bank transactions and classify them in context. */
+import { MetaDivider } from '../../components/MetaDivider';
 import { useState, type JSX } from 'react';
 
 import { matchClassificationRule } from '../../app/domain/classification-rules';
 import { formatDate } from '../../app/domain/dates';
 import { formatMoney } from '../../app/domain/money';
+import { foldVietnamese } from '../../app/domain/text';
 import type { FinanceCommand } from '../../app/domain/phase2-finance';
 import type { LedgerState, LedgerTransaction } from '../../app/models/index';
 import { Icon } from '../../components/Button';
@@ -13,12 +15,7 @@ import { useActiveTheme } from '../../hooks/useActiveTheme';
 import { ClassificationForm } from './ClassificationForm';
 /** Normalize Vietnamese search. @param text User input. @returns Folded text. */
 function fold(text: string): string {
-  return text
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .replaceAll('đ', 'd')
-    .trim();
+  return foldVietnamese(text).trim();
 }
 
 /** Pending list, filters, and batch actions. @param props Ledger, pending transactions and action handlers. @returns Pending inbox. */
@@ -231,7 +228,9 @@ export function PendingInbox({
           <span className="pending-copy" id={'pending-' + tx.id}>
             <strong>{note}</strong>
             <small>
-              {source?.name} · {tx.occurredAt.slice(11, 16)}
+              {source?.name}
+              <MetaDivider />
+              {tx.occurredAt.slice(11, 16)}
             </small>
           </span>
           <span className="pending-hint">

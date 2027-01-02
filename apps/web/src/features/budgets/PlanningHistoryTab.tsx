@@ -1,6 +1,8 @@
 /** Purpose: Render the Allocation History tab with period/target filters and disclosure rows. */
-import type { JSX } from 'react';
-import { formatDate } from '../../app/domain/dates';
+import { MetaDivider } from '../../components/MetaDivider';
+import { TargetOptions } from '../../components/TargetOptions';
+import { useState, type JSX } from 'react';
+import { formatBudgetPeriod } from '../../app/domain/dates';
 import { formatMoney } from '../../app/domain/money';
 import type { LedgerState } from '../../app/models/index';
 import { Icon } from '../../components/Button';
@@ -8,7 +10,6 @@ import { displayColor } from '../../app/domain/palette';
 import { getWalletIconName } from '../../app/domain/wallet-appearance';
 import type { ActiveTheme } from '../../hooks/useActiveTheme';
 import {
-  isExpensePurpose,
   resolveTargetName,
   type PlanningTargetLookup,
 } from './planning-helpers';
@@ -42,6 +43,7 @@ export function PlanningHistoryTab({
   onSelectPeriod,
   onSelectPurpose,
 }: PlanningHistoryTabProps): JSX.Element {
+  const [kind, setKind] = useState('');
   const periodMap = new Map(
     ledger.periods.map(
       /** Map period id to period record. @param item Budget period. @returns Entry tuple. */ (
@@ -49,16 +51,33 @@ export function PlanningHistoryTab({
       ) => [item.id, item],
     ),
   );
-  const matching = ledger.allocations.filter(
+  const periodRows = ledger.allocations.filter(
+    /** Limit totals to the selected period. @param row Allocation. @returns Whether in period. */ (
+      row,
+    ) => row.periodId === periodId,
+  );
+  // Transfers have equal and opposite entries. Reclaims already carry a negative sign.
+  const net = periodRows.reduce(
+    /** Sum signed changes. @param sum Running total. @param row Allocation. @returns Updated net amount. */ (
+      sum,
+      row,
+    ) => sum + row.amount,
+    0,
+  );
+  const matching = periodRows.filter(
     /** Filter allocation rows by selected period and optional target. @param row Allocation record. @returns Match flag. */ (
       row,
     ) =>
-      row.periodId === periodId &&
+      (!kind || row.kind === kind) &&
       (!purposeId || row.purposeId === purposeId || row.goalId === purposeId),
   );
 
   return (
     <>
+      <div className="allocation-total">
+        <span>Phân bổ ròng trong kỳ</span>
+        <strong>{formatMoney(net)}</strong>
+      </div>
       <div className="history-filters">
         <label>
           <Icon name="calendar" />
@@ -77,7 +96,7 @@ export function PlanningHistoryTab({
                 period,
               ) => (
                 <option key={period.id} value={period.id}>
-                  {formatDate(period.start)} – {formatDate(period.end)}
+                  {formatBudgetPeriod(period)}
                 </option>
               ),
             )}
@@ -87,6 +106,7 @@ export function PlanningHistoryTab({
           <Icon name="layers" />
           <select
             id="allocation-purpose"
+            className="transaction-target"
             aria-label="Mục đích hoặc mục tiêu"
             value={purposeId}
             onChange={
@@ -96,21 +116,43 @@ export function PlanningHistoryTab({
             }
           >
             <option value="">Tất cả hạng mục</option>
-            {ledger.purposes.filter(isExpensePurpose).map(
-              /** Render one expense purpose option. @param purpose Purpose wallet. @returns Option element. */ (
-                purpose,
-              ) => (
-                <option key={purpose.id} value={purpose.id}>
-                  {purpose.name}
-                </option>
-              ),
-            )}
-            {Array.from(targetLookup.goals.values()).map(
-              /** Render one goal option. @param goal Savings goal. @returns Option element. */ (
-                goal,
-              ) => (
-                <option key={goal.id} value={goal.id}>
-                  Mục tiêu: {goal.name}
+            <TargetOptions
+              rawIds
+              purposes={ledger.purposes.filter(
+                /** Retain historical targets even after suspension. @param item Purpose. @returns Whether an expense wallet. */ (
+                  item,
+                ) =>
+                  item.kind === 'expense' &&
+                  (item.active ||
+                    ledger.allocations.some(
+                      /** Find previous allocations. @param row Allocation. @returns Whether for this wallet. */ (
+                        row,
+                      ) => row.purposeId === item.id,
+                    )),
+              )}
+              goals={Array.from(targetLookup.goals.values())}
+            />
+          </select>
+        </label>
+        <label>
+          <Icon name="repeat" />
+          <select
+            aria-label="Loại thao tác"
+            value={kind}
+            onChange={
+              /** Filter the displayed records. @param event Selected kind. @returns Nothing. */ (
+                event,
+              ) => setKind(event.target.value)
+            }
+          >
+            <option value="">Tất cả thao tác</option>
+            {Object.entries(ALLOCATION_KIND_LABELS).map(
+              /** Show one operation type. @param entry Kind and localized text. @returns Option. */ ([
+                key,
+                label,
+              ]) => (
+                <option key={key} value={key}>
+                  {label}
                 </option>
               ),
             )}
@@ -138,7 +180,19 @@ export function PlanningHistoryTab({
               : purpose?.status !== 'deleted'
                 ? purpose
                 : undefined;
-            const kindLabel = ALLOCATION_KIND_LABELS[row.kind] ?? row.kind;
+            const kindLabel =
+              row.kind === 'transfer'
+                ? row.amount < 0
+                  ? 'Chuyển đi'
+                  : 'Chuyển đến'
+                : ALLOCATION_KIND_LABELS[row.kind];
+            const recorded = new Date(row.createdAt).toLocaleString('vi-VN', {
+              timeZone: 'Asia/Ho_Chi_Minh',
+              day: '2-digit',
+              month: '2-digit',
+              hour: '2-digit',
+              minute: '2-digit',
+            });
 
             return (
               <details className="allocation-record" key={row.id}>
@@ -157,9 +211,16 @@ export function PlanningHistoryTab({
                   </span>
                   <span className="record-title">
                     <strong>{name}</strong>
-                    <small>{kindLabel}</small>
+                    <small>
+                      <span className="allocation-kind" data-kind={row.kind}>
+                        {kindLabel}
+                      </span>
+                      <MetaDivider />
+                      <time dateTime={row.createdAt}>{recorded}</time>
+                    </small>
                   </span>
-                  <strong className="record-amount">
+                  <strong className="record-amount" data-debit={row.amount < 0}>
+                    {row.amount > 0 && '+'}
                     {formatMoney(row.amount)}
                   </strong>
                   <Icon name="down" />
@@ -167,11 +228,7 @@ export function PlanningHistoryTab({
                 <dl className="record-details">
                   <div>
                     <dt>Kỳ áp dụng</dt>
-                    <dd>
-                      {period
-                        ? `${formatDate(period.start)} – ${formatDate(period.end)}`
-                        : 'Kỳ trước'}
-                    </dd>
+                    <dd>{period ? formatBudgetPeriod(period) : 'Kỳ trước'}</dd>
                   </div>
                   <div>
                     <dt>Ghi nhận</dt>

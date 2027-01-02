@@ -1,15 +1,12 @@
 /** Purpose: Search Lab history locally without changing the current request or replay. */
 import { useState } from 'react';
+import { foldVietnamese } from '../app/domain/text';
 import type { Activity, SavedRequest } from './activity';
 
 const empty = { query: '', method: '', status: '' };
 /** Normalize Vietnamese search text and endpoint paths. @param text Searchable value. @returns Folded text. */
 function fold(text: string) {
-  return text
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .replaceAll('đ', 'd');
+  return foldVietnamese(text);
 }
 /** Extract HTTP methods only for sandbox calls. @param item Activity summary. @returns Method or blank for app events. */
 function methodOf(item: Activity) {

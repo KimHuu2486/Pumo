@@ -165,9 +165,6 @@ html:has(.pumo-lab-shell) {
     );
   }
 }
-.pumo-lab-app-pane .overview-theme {
-  display: none;
-}
 .pumo-lab-app-pane {
   --sidebar-w: 204px;
   --page-pad-x: 24px;

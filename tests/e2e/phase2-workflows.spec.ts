@@ -144,6 +144,7 @@ async function goals({ page }: { page: Page }): Promise<void> {
     .getByRole('button', { name: 'Tạo mục tiêu', exact: true })
     .click();
   const card = cardByHeading(page, 'Máy đọc sách');
+  await card.locator('.goal-disclosure > summary').click();
   await card
     .getByRole('button', { name: '+ Bổ sung tiền', exact: true })
     .click();

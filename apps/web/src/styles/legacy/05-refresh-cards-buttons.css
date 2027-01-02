@@ -66,10 +66,7 @@ li {
 }
 
 .large-money,
-.transaction-money,
-.recurring-amount,
-.wallet-card-balance,
-.history-summary-amount {
+.wallet-card-balance {
   font-variant-numeric: tabular-nums;
 }
 
@@ -175,8 +172,4 @@ li {
 
 .money-positive {
   color: var(--money-positive);
-}
-
-.money-negative {
-  color: var(--money-negative);
 }

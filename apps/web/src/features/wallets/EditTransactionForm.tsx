@@ -1,17 +1,18 @@
 /** Purpose: Render the edit/delete form for persisted manual transactions. */
+import { TargetOptions } from '../../components/TargetOptions';
 import { useState } from 'react';
 import type { ChangeEvent, FormEvent, JSX } from 'react';
 import { apiMode } from '../../app/data/api-client';
 import { formatDate, getScenarioDate } from '../../app/domain/dates';
-import { formatAmountNumber, parseMoney } from '../../app/domain/money';
+import {
+  formatAmountNumber,
+  formatMoney,
+  parseMoney,
+} from '../../app/domain/money';
 import type { FinanceCommand } from '../../app/domain/phase2-finance';
 import type { LedgerTransaction } from '../../app/models/index';
 import { Field } from '../../components/FormField';
-import {
-  TargetOptions,
-  SourceOptions,
-  TransactionFormFooter,
-} from './TransactionFormCore';
+import { SourceOptions, TransactionFormFooter } from './TransactionFormCore';
 import { failureMessage, getAvailableManualSources } from './wallet-helpers';
 import type { WorkflowProps } from './wallet-types';
 
@@ -170,6 +171,20 @@ export function EditTransactionForm({
             >
               <option value="">Không chọn mục đích</option>
               <TargetOptions
+                amountLabel={
+                  /** Show funds for eligible goals. @param id Choice identifier. @param goal Whether this is a goal. @returns Held amount label. */
+                  (id, goal) => {
+                    if (!goal) return undefined;
+                    const item = ledger.goals.find(
+                      /** Match the current option. @param g Candidate. @returns Match. */ (
+                        g,
+                      ) => g.id === id,
+                    );
+                    return item
+                      ? 'Đang dành ' + formatMoney(item.held)
+                      : undefined;
+                  }
+                }
                 purposes={
                   !apiMode || !transaction.goalId ? matchingPurposes : []
                 }

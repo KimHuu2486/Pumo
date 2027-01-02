@@ -12,7 +12,7 @@ using Pumo.Shared.Validation;
 namespace Pumo.Pumi;
 
 /// <summary>Single-attempt internal client. Only explicit receipt refusals are business outcomes.</summary>
-internal sealed class PythonAgentClient(HttpClient http, PythonAgentOptions options)
+internal sealed class PythonAgentClient(HttpClient http, PythonAgentOptions options, TimeProvider? clock = null)
     : IPumiAssistantAi, IPumiTextRecognizer, IReceiptRecognizer, IPumiNarrator, IPumiAgentStep
 {
     private const int NarrateLimitMs = 1500;
@@ -108,7 +108,7 @@ internal sealed class PythonAgentClient(HttpClient http, PythonAgentOptions opti
         var incoming = activity;
         while (incoming is { Kind: not ActivityKind.Server, Parent: not null })
             incoming = incoming.Parent;
-        var now = DateTimeOffset.UtcNow;
+        var now = (clock ?? TimeProvider.System).GetUtcNow();
         var started = incoming is null ? now : new DateTimeOffset(incoming.StartTimeUtc);
         var budgetMs = path == ReceiptPath ? options.ReceiptBudgetMs ?? options.BudgetMs
             : path == StepPath ? options.StepBudgetMs ?? 9000

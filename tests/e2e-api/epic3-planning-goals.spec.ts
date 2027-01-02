@@ -215,6 +215,7 @@ test(
     ]);
     await page.goto('#/goals');
     await page.reload();
+    await page.locator('.goal-disclosure > summary').click();
     await page
       .getByRole('button', { name: '+ Bổ sung tiền', exact: true })
       .click();

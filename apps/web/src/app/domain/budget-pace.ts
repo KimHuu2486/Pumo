@@ -48,7 +48,7 @@ export function budgetChip(
   if (usedRatio >= 1) return { tone: 'bad', label: 'Đã dùng hết' };
   if (usedRatio >= 0.8) return { tone: 'warn', label: 'Gần hết' };
   if (ratio !== null && spent > paceAmount(limit, ratio) * 1.2) {
-    return { tone: 'warn', label: 'Chi nhanh hơn nhịp' };
+    return { tone: 'warn', label: 'Chi nhanh hơn dự kiến' };
   }
   return null;
 }

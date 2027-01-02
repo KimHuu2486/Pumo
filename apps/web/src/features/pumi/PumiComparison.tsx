@@ -1,4 +1,5 @@
 /** Purpose: Render editable per-turn comparison supporting both backend API mode and local sandbox mode. */
+import { TargetOptions } from '../../components/TargetOptions';
 import { useId, useState, type JSX } from 'react';
 import { comparePumiAssistant } from '../../app/adapters/http/pumi-api';
 import { ApiError, apiMode } from '../../app/data/api-client';
@@ -274,6 +275,7 @@ export function PumiComparison({
           </Field>
           <Field label="Mục đích so sánh" id={`${prefix}-comparison-purpose`}>
             <select
+              className="transaction-target"
               id={`${prefix}-comparison-purpose`}
               value={comparisonPurpose}
               onChange={
@@ -289,21 +291,23 @@ export function PumiComparison({
               }
             >
               <option value="">Tất cả khoản chi</option>
-              {ledger.purposes
-                .filter(
-                  /** Offer existing expense categories. @param item Owner purpose. @returns Eligibility. */ (
-                    item,
-                  ) => item.kind === 'expense',
-                )
-                .map(
-                  /** Render a category filter. @param item Owner purpose. @returns Option. */ (
-                    item,
-                  ) => (
-                    <option key={item.id} value={item.id}>
-                      {item.status === 'deleted' ? 'Ví đã xóa' : item.name}
-                    </option>
-                  ),
-                )}
+              <TargetOptions
+                rawIds
+                purposes={ledger.purposes
+                  .filter(
+                    /** Offer existing expense categories. @param item Owner purpose. @returns Eligibility. */ (
+                      item,
+                    ) => item.kind === 'expense',
+                  )
+                  .map(
+                    /** Preserve the deleted wallet label. @param item Expense purpose. @returns Display choice. */ (
+                      item,
+                    ) =>
+                      item.status === 'deleted'
+                        ? { ...item, name: 'Ví đã xóa' }
+                        : item,
+                  )}
+              />
             </select>
           </Field>
           <div className="dialog-actions">

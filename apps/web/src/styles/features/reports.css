@@ -1,36 +1,4 @@
 /* Purpose: Align income, spending, report inspection, and category breakdown across viewport sizes. */
-.reports-page .report-summary {
-  padding: clamp(18px, 2vw, 28px);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-dialog);
-}
-.report-ratio {
-  display: flex;
-  gap: 16px;
-  align-items: center;
-  margin-top: 18px;
-}
-.report-ratio > div {
-  flex: 1;
-  overflow: hidden;
-  background: var(--brand-soft);
-  border-radius: 8px;
-}
-.report-ratio span {
-  display: block;
-  height: 8px;
-  background: var(--brand);
-  border-radius: 8px;
-}
-.report-ratio p {
-  margin: 0;
-  font-size: 13px;
-  color: var(--ink-2);
-}
-.report-ratio strong {
-  color: var(--ink);
-}
 .reports-page .report-charts {
   margin-bottom: var(--gap-section);
 }
@@ -373,10 +341,6 @@
   }
 }
 @media (max-width: 600px) {
-  .report-ratio {
-    display: grid;
-    gap: 8px;
-  }
 }
 @media (max-width: 900px) {
   .reports-page .figure-row-kpis:not([data-layout='list']) {
@@ -391,5 +355,64 @@
     .report-charts:not(:has(.cashflow-data[open]))
     .composition-card {
     align-self: stretch;
+  }
+}
+
+.reports-page .report-summary {
+  container: report-hero / inline-size;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  overflow: hidden;
+}
+.report-summary:has(.report-context) .balance-summary {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.report-summary .balance-details a {
+  color: inherit;
+  text-decoration: none;
+}
+.report-summary .balance-details a:hover {
+  text-decoration: underline;
+}
+.report-summary .report-ratio {
+  margin: 0;
+  color: inherit;
+  font-size: 13px;
+}
+.report-context {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.report-context {
+  padding: 12px clamp(16px, 2vw, 30px);
+  font-size: 14px;
+}
+.report-context button {
+  margin-inline-start: auto;
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.report-summary .balance-note {
+  justify-content: flex-start;
+}
+@container report-hero (max-width: 760px) {
+  .report-summary .balance-main {
+    text-align: center;
+  }
+  .report-summary .money-hero-value,
+  .report-summary .balance-note {
+    justify-content: center;
+  }
+  .report-summary .balance-details dd {
+    font-size: clamp(13px, 11cqi, 18px);
+  }
+  .report-summary .balance-details {
+    text-align: center;
   }
 }

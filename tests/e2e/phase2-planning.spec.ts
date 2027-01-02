@@ -57,6 +57,21 @@ async function recurringInputs({ page }: { page: Page }): Promise<void> {
     .getByRole('dialog')
     .getByRole('tab', { name: 'Ghi giao dịch mới', exact: true })
     .click();
+  await expect(internet.getByLabel('Loại giao dịch')).toHaveCount(0);
+  const targets = internet.locator('select.transaction-target');
+  const source = internet.getByLabel('Ví nguồn', { exact: true });
+  await expect(source).toBeVisible();
+  await expect(targets).toBeVisible();
+  expect((await source.boundingBox())!.y).toBeCloseTo(
+    (await targets.boundingBox())!.y,
+    0,
+  );
+  await expect(targets.locator('optgroup[label="Mục đích chi"]')).toHaveCount(
+    1,
+  );
+  await expect(
+    targets.locator('optgroup[label="Quỹ mục tiêu"] option').first(),
+  ).toHaveText('Quỹ dự phòng');
   await page.getByLabel('Số tiền', { exact: true }).fill('12000');
   await page
     .getByRole('button', { name: 'Lưu giao dịch', exact: true })
@@ -69,6 +84,11 @@ async function recurringInputs({ page }: { page: Page }): Promise<void> {
     purposeId: occurrence.targetId,
   });
   expect(saved.manualUsage['2026-11-11']).toBe(1);
+  await page.getByRole('tab', { name: 'Lịch sử kỳ', exact: true }).click();
+  await expect(internet).toContainText('−12.000');
+  await expect(internet).not.toContainText('150.000');
+  await internet.getByRole('button', { name: 'Chi tiết', exact: true }).click();
+  await expect(internet).toContainText('150.000');
   await page.reload();
   expect(
     (await readOwnerLedger(page)).occurrences.find(
@@ -364,10 +384,12 @@ test(
       .getByRole('button', { name: '+ Phân bổ ngân sách', exact: true })
       .click();
     const dialog = page.getByRole('dialog', { name: 'Phân bổ ngân sách' });
-    await dialog.getByText('Nhà ở & Hóa đơn', { exact: true }).click();
-    await expect(
-      dialog.getByRole('radio', { name: /Nhà ở & Hóa đơn/ }),
-    ).toBeChecked();
+    const recipient = dialog.getByLabel('Ví mục đích nhận');
+    await recipient.selectOption({ label: 'Nhà ở & Hóa đơn' });
+    await expect(recipient.locator('option:checked')).toHaveAttribute(
+      'data-amount',
+      /650.000/,
+    );
     await dialog.getByLabel('Số tiền bổ sung').fill('150000');
     await expect(dialog.locator('.allocation-impact')).toContainText('800.000');
     await expect(dialog.locator('.allocation-impact')).toContainText(
@@ -391,22 +413,43 @@ test(
     const row = page
       .locator('.budget-row')
       .filter({ hasText: 'Nhà ở & Hóa đơn' });
-    const allocate = row.getByRole('button', {
-      name: '+ Phân bổ',
+    const options = row.getByRole('button', {
+      name: 'Tùy chọn ngân sách Nhà ở & Hóa đơn',
       exact: true,
     });
-    await expect(allocate).toBeVisible();
-    const icon = await row.locator('.plan-row-icon').boundingBox();
-    const button = await allocate.boundingBox();
-    expect(
-      Math.abs(icon!.y + icon!.height / 2 - button!.y - button!.height / 2),
-    ).toBeLessThan(3);
+    const toggle = row.getByRole('button', {
+      name: 'Chi tiết ngân sách Nhà ở & Hóa đơn',
+    });
+    await expect(row).toBeVisible();
+    if (await toggle.isVisible()) {
+      await expect(options).toBeHidden();
+      await toggle.click();
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    } else {
+      await row.hover();
+      await expect(options).toHaveCSS('opacity', '1');
+      const icon = await row.locator('.plan-row-icon').boundingBox();
+      const button = await options.boundingBox();
+      expect(
+        Math.abs(icon!.y + icon!.height / 2 - button!.y - button!.height / 2),
+      ).toBeLessThan(3);
+    }
+    await expect(options).toBeVisible();
+    const allocate = row.getByRole('button', { name: 'Phân bổ', exact: true });
+    await expect(allocate).toBeHidden();
+    await options.click();
+    await expect(
+      row.getByRole('button', { name: 'Chuyển ngân sách' }),
+    ).toBeVisible();
+    await expect(
+      row.getByRole('button', { name: 'Thu hồi ngân sách' }),
+    ).toBeVisible();
     await allocate.click();
     const dialog = page.getByRole('dialog', { name: 'Phân bổ ngân sách' });
     await expect(
       dialog.getByText('Nhà ở & Hóa đơn', { exact: true }),
     ).toBeVisible();
-    await expect(dialog.getByRole('radio')).toHaveCount(0);
+    await expect(dialog.getByLabel('Ví mục đích nhận')).toHaveCount(0);
     await expect(dialog.getByLabel('Số tiền bổ sung')).toBeFocused();
     await expect(dialog).not.toContainText('Ăn uống');
     await dialog.getByLabel('Số tiền bổ sung').fill('150000');
@@ -421,7 +464,7 @@ test(
       .locator('.allocation-record')
       .filter({ hasText: '150.000' });
     await entry.locator('summary').click();
-    await expect(entry.locator('dd').first()).toContainText('01/11/2026');
+    await expect(entry.locator('dd').first()).toContainText('Tháng 11/2026');
     await expect(entry).toContainText('Bổ sung');
   },
 );

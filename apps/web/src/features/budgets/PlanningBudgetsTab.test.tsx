@@ -28,8 +28,9 @@ describe(
   'PlanningBudgetsTab goal progress',
   /** Verifies goal amount and breakdown copy. @returns Nothing. */ () => {
     it(
-      'displays held plus used to match the progress ring and shows breakdown only when spent',
+      'shows cumulative progress, available balances and the selected funding target',
       /** Confirms spent goals never show misleading 0 ₫ beside 100%. @returns Promise settling after assertions. */ async () => {
+        const onOpenMode = vi.fn();
         const ledger = createPhase2Ledger();
         ledger.goals = [
           {
@@ -75,7 +76,7 @@ describe(
                 activeTheme="light"
                 focusedPurposeRef={createRef()}
                 onSelectPeriod={vi.fn()}
-                onOpenMode={vi.fn()}
+                onOpenMode={onOpenMode}
               />,
             );
           },
@@ -83,10 +84,15 @@ describe(
 
         const text = host.textContent ?? '';
         expect(text).toContain('100%');
+        const fund = host.querySelector<HTMLButtonElement>(
+          'button[aria-label="Bổ sung tiền cho Du lịch 061"]',
+        );
+        fund?.click();
+        expect(onOpenMode).toHaveBeenCalledWith('goal-fund', 'goal-held');
         expect(text).toContain('80.000\u00a0₫ trên 80.000\u00a0₫');
-        expect(text).toContain('Đang giữ 0\u00a0₫ · Đã chi 80.000\u00a0₫');
+        expect(text).toContain('Số dư quỹ 0\u00a0₫ Đã chi 80.000\u00a0₫');
         expect(text).toContain('2.250.000\u00a0₫ trên 5.000.000\u00a0₫');
-        expect(text).not.toContain('Đang giữ 2.250.000');
+        expect(text).toContain('Số dư quỹ 2.250.000');
       },
     );
   },
@@ -132,6 +138,7 @@ it(
       );
     }
     await renderBudget();
+    expect(host.querySelector('.budget-filters')).toBeNull();
     expect(host.querySelector('.plan-hero')?.textContent).toContain('760.000');
     expect(host.querySelector('.plan-row.exhausted')?.textContent).toContain(
       'Đã dùng hết',
@@ -142,7 +149,27 @@ it(
     expect(
       host.querySelector('.plan-row.unallocated [role="progressbar"]'),
     ).toBeNull();
+    const original = ledger.purposes;
+    const food = original.find(
+      /** Locate the funded purpose. @param wallet Purpose wallet. @returns Whether funded. */
+      (wallet) => wallet.id === 'purpose-food',
+    )!;
+    ledger.purposes = [food];
+    for (let i = 1; i < 5; i++) {
+      ledger.purposes.push({ ...food, id: 'extra-' + i, name: 'Extra ' + i });
+    }
+    await renderBudget();
+    expect(host.querySelector('.budget-filters')).toBeNull();
+    expect(host.querySelectorAll('.plan-row')).toHaveLength(5);
+    expect(host.querySelector('.plan-row.exhausted')).toBeTruthy();
+    allocation.amount = 950000;
+    await renderBudget();
+    expect(host.querySelector('.plan-row.near')).toBeTruthy();
     allocation.amount = 700000;
+    await renderBudget();
+    expect(host.querySelectorAll('.plan-row')).toHaveLength(5);
+    expect(host.querySelector('.plan-row.over')).toBeTruthy();
+    ledger.purposes = original;
     await renderBudget();
     expect(host.querySelector('.plan-row.over')?.textContent).toContain(
       'Vượt ngân sách',

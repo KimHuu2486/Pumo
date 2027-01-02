@@ -25,15 +25,34 @@ public sealed class PumiZaloBotTests
     [Fact]
     public void LinkCodeGenerator_ProducesUnambiguousCodesAndDeterministicHashes()
     {
-        var code = ZaloBotLinkCodeGenerator.GenerateCode();
+        var code = BotLinkCodeGenerator.GenerateCode();
         Assert.Equal(8, code.Length);
         Assert.Matches("^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$", code);
         Assert.Equal(
-            ZaloBotLinkCodeGenerator.HashCode(code.ToLowerInvariant()),
-            ZaloBotLinkCodeGenerator.HashCode($"  {code}  "));
+            BotLinkCodeGenerator.HashCode("pumo-zalo-bot", code.ToLowerInvariant()),
+            BotLinkCodeGenerator.HashCode("pumo-zalo-bot", $"  {code}  "));
         Assert.NotEqual(
-            ZaloBotLinkCodeGenerator.HashCode("ABCDEFGH"),
-            ZaloBotLinkCodeGenerator.HashCode("ABCDEFGJ"));
+            BotLinkCodeGenerator.HashCode("pumo-zalo-bot", "ABCDEFGH"),
+            BotLinkCodeGenerator.HashCode("pumo-zalo-bot", "ABCDEFGJ"));
+    }
+
+    [Fact]
+    public void IsPairingCommand_MatchesChannelDisconnectSemantics()
+    {
+        // Zalo only executes exact /ngat or /unlink; extended strings fall through to the assistant.
+        Assert.True(PumiBotCommon.IsPairingCommand("/ngat", allowStartCommand: false));
+        Assert.True(PumiBotCommon.IsPairingCommand("  /UNLINK  ", allowStartCommand: false));
+        Assert.True(PumiBotCommon.IsPairingCommand("/ketnoi ABCD2345", allowStartCommand: false));
+        Assert.False(PumiBotCommon.IsPairingCommand("/ngat abc", allowStartCommand: false));
+        Assert.False(PumiBotCommon.IsPairingCommand("/ngat@PumiBot", allowStartCommand: false));
+        Assert.False(PumiBotCommon.IsPairingCommand("/unlink now", allowStartCommand: false));
+        Assert.False(PumiBotCommon.IsPairingCommand("/start ABCD2345", allowStartCommand: false));
+
+        // Telegram normalizes slash commands with @bot suffixes and accepts /start pairing links.
+        Assert.True(PumiBotCommon.IsPairingCommand("/ngat", allowStartCommand: true));
+        Assert.True(PumiBotCommon.IsPairingCommand("/ngat@PumiBot", allowStartCommand: true));
+        Assert.True(PumiBotCommon.IsPairingCommand("/unlink", allowStartCommand: true));
+        Assert.True(PumiBotCommon.IsPairingCommand("/start ABCD2345", allowStartCommand: true));
     }
 
     [Fact]

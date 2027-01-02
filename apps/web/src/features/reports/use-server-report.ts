@@ -30,7 +30,11 @@ export function useServerReport(
     'goals' in state &&
     (state.hitEntryCap === true ||
       state.transactions.length >= LEDGER_RECENT_ENTRIES_CAP);
-  const requestKey = `${token}:${from}:${to}`;
+  const [attempt, setAttempt] = useState(0);
+  /** Retry failed aggregates without presenting a partial balance. @returns Nothing. */ function retry() {
+    setAttempt(attempt + 1);
+  }
+  const requestKey = `${attempt}:${token}:${from}:${to}`;
   const matchedServer =
     hitEntryCap && serverGroups?.key === requestKey ? serverGroups : null;
   const activeGroups = matchedServer?.groups ?? null;
@@ -86,5 +90,5 @@ export function useServerReport(
     ],
   );
 
-  return { hitEntryCap, activeGroups, loadingServer };
+  return { hitEntryCap, activeGroups, loadingServer, retry };
 }

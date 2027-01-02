@@ -1,4 +1,5 @@
 /** Purpose: Render day-grouped ledger history with daily nets, note search and detailed filter modal. */
+import { MetaDivider } from '../../components/MetaDivider';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, FormEvent, JSX, MouseEvent } from 'react';
 import {
@@ -7,6 +8,7 @@ import {
   getLatestReportDate,
 } from '../../app/domain/dates';
 import { formatMoney } from '../../app/domain/money';
+import { foldVietnamese } from '../../app/domain/text';
 import { displayColor } from '../../app/domain/palette';
 import {
   DELETED_GOAL_LABEL,
@@ -44,12 +46,7 @@ interface HistoryProps {
 
 /** Fold Vietnamese spelling for note search. @param text Note or user query. @returns Case- and accent-insensitive text. */
 function foldNote(text: string): string {
-  return text
-    .trim()
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .replaceAll('đ', 'd');
+  return foldVietnamese(text).trim();
 }
 
 /** Render inclusive filtered transactions grouped by day with daily external net totals.
@@ -403,7 +400,9 @@ export function TransactionHistory({
 
         <div className="history-meta-bar">
           <span aria-live="polite" title={range}>
-            {periodLabel} · {rows.length} giao dịch
+            {periodLabel}
+            <MetaDivider />
+            {rows.length} giao dịch
           </span>
           {rows.length > 1 && (
             <button
@@ -585,7 +584,9 @@ export function TransactionHistory({
                             <span className="history-row-main">
                               <strong>{transactionLabel}</strong>
                               <small>
-                                {clock} · {mobileLabel}
+                                {clock}
+                                <MetaDivider />
+                                {mobileLabel}
                               </small>
                             </span>
                             <span className="history-column">

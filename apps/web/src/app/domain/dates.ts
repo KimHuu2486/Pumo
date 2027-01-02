@@ -26,6 +26,27 @@ export function getLatestReportDate(state: PrototypeState): string {
 export function formatDate(date: string): string {
   return date.slice(0, 10).split('-').reverse().join('/');
 }
+/** Compact inclusive budget periods without hiding partial months or year boundaries.
+ * @param period ISO start and end dates.
+ * @returns A month label or the exact date range.
+ */
+export function formatBudgetPeriod(period: {
+  start: string;
+  end: string;
+}): string {
+  const { start, end } = period;
+  if (start === end) return formatDate(start);
+  if (
+    start.slice(0, 7) === end.slice(0, 7) &&
+    start.endsWith('-01') &&
+    addCalendarDays(end, 1).endsWith('-01')
+  ) {
+    return `Tháng ${Number(start.slice(5, 7))}/${start.slice(0, 4)}`;
+  }
+  const first = formatDate(start);
+  return `${start.slice(0, 4) === end.slice(0, 4) ? first.slice(0, 5) : first} – ${formatDate(end)}`;
+}
+
 /** Parse YYYY-MM-DD as UTC midnight milliseconds to avoid local timezone shifts.
  * @param iso Calendar date YYYY-MM-DD.
  * @returns Epoch milliseconds.

@@ -2,14 +2,12 @@
 import { useContext, useEffect, useState } from 'react';
 import type { ChangeEvent, FormEvent, JSX } from 'react';
 import {
-  type ApiSpendingGroupDto,
   LEDGER_RECENT_ENTRIES_CAP,
   fetchLedgerReport,
 } from '../../app/adapters/http/ledger-api';
 import { ApiError, apiMode } from '../../app/data/api-client';
 import type { FinancialSnapshot } from '../../app/models/index';
 import {
-  getDefaultReportRange,
   getReport,
   validateRange,
   getLatestReportDate,
@@ -24,29 +22,11 @@ import { WorkspaceContext, errorMessage } from '../../app/workspace-context';
 import { Field } from '../../components/FormField';
 import { Icon } from '../../components/Button';
 
-export interface ReportTotals {
-  income: number;
-  expense: number;
-}
-
-/** Sums server-aggregated report groups into total income and expense VND values.
- * @param groups Server report groups returned by `/api/v1/ledger/report`.
- * @returns Aggregated income and expense totals.
- */
-function sumServerReportGroups(
-  groups: readonly ApiSpendingGroupDto[],
-): ReportTotals {
-  let income = 0;
-  let expense = 0;
-  for (const group of groups) {
-    if (group.isExpense) {
-      expense += group.totalVnd;
-    } else {
-      income += group.totalVnd;
-    }
-  }
-  return { income, expense };
-}
+import {
+  previousRange,
+  sumServerReportGroups,
+  type ReportTotals,
+} from './report-metrics';
 
 /** Compute comparisons only after valid user confirmation. @param props Shared ledger, active range and optional pre-fetched server totals. @returns Comparison form and derived totals. */
 export function ReportComparison({
@@ -64,10 +44,8 @@ export function ReportComparison({
   const token = workspace?.token ?? '';
   const clearSession = workspace?.clearSession;
   const [draft, setDraft] = useState(
-    /** Runs the callback for the current operation. @returns Result of the operation. */ () => ({
-      from: state.period.start,
-      to: getDefaultReportRange(state).to,
-    }),
+    /** Runs the callback for the current operation. @returns Result of the operation. */ () =>
+      previousRange(from, to),
   );
   const [range, setRange] = useState<{ from: string; to: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -152,6 +130,7 @@ export function ReportComparison({
 
   /** Edit one comparison bound. @param event Date input event. @returns Nothing. */
   function change(event: ChangeEvent<HTMLInputElement>): void {
+    clear();
     setDraft({ ...draft, [event.target.name]: event.target.value });
   }
   /** Validate the whole range before displaying results. @param event Form submission. @returns Nothing. */
@@ -159,6 +138,8 @@ export function ReportComparison({
     event.preventDefault();
     try {
       validateRange(draft.from, draft.to, getLatestReportDate(state));
+      if (draft.from === from && draft.to === to)
+        throw new Error('Hãy chọn khoảng ngày khác kỳ đang xem.');
       setRange({ ...draft });
       setAttempt(
         /** Increments submission counter so failed requests can be retried cleanly. @param prev Current attempt count. @returns Next attempt count. */ (

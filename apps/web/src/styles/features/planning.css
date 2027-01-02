@@ -1,4 +1,4 @@
-/* Purpose: Style the redesigned Planning Budgets tab hero, paced budget rows, goal ProgressRing panel and Goals tab polish. */
+/* Purpose: Style the redesigned Planning Budgets tab hero, paced budget rows, goal summaries and Goals tab polish. */
 
 .plan-hero {
   container-type: inline-size;
@@ -25,8 +25,7 @@
   font-weight: 600;
 }
 .plan-row-name h3,
-.plan-row-remaining,
-.plan-goal-meta {
+.plan-row-remaining {
   overflow-wrap: anywhere;
 }
 .plan-row .plan-row-name .phase2-badge {
@@ -88,18 +87,16 @@
 }
 .plan-grid {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(296px, 1fr);
+  grid-template-columns: minmax(min(688px, 66%), 1.6fr) minmax(0, 1fr);
   gap: var(--gap-section);
   align-items: start;
 }
 
 .plan-panel {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  padding: var(--pad-card);
   min-width: 0;
-  box-shadow: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 
 .plan-panel-head {
@@ -108,12 +105,12 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px 12px;
-  margin-bottom: 16px;
-}
-
-.plan-panel-head:last-child,
-.plan-panel-head:has(+ :empty) {
-  margin-bottom: 0;
+  min-height: calc(36px + 22px);
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--paper);
+  padding-block: 8px 14px;
 }
 
 .plan-panel-head h2 {
@@ -124,7 +121,16 @@
   color: var(--ink);
 }
 
+@media (max-width: 900px) {
+  .plan-panel-head {
+    top: calc(56px + env(safe-area-inset-top, 0px));
+  }
+}
+.plan-goals-list,
 .plan-rows {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
   display: grid;
   container-type: inline-size;
 }
@@ -140,26 +146,29 @@
     'ic body right';
   gap: 8px 16px;
   align-items: center;
-  padding: 18px 0;
+  padding: 14px var(--pad-card);
   border-bottom: 1px solid var(--line);
-  background: transparent;
   border-radius: 0;
 }
 
-.plan-row:first-child {
-  padding-top: 4px;
+.plan-row,
+.plan-goal-item {
+  background: color-mix(in srgb, var(--wallet-color) 1.5%, var(--surface));
 }
 
+.plan-goal-item:first-child,
+.plan-row:first-child {
+  border-top-left-radius: inherit;
+  border-top-right-radius: inherit;
+}
+.plan-goal-item:last-child,
 .plan-row:last-child {
   border-bottom: 0;
-  padding-bottom: 4px;
+  border-bottom-left-radius: inherit;
+  border-bottom-right-radius: inherit;
 }
-
 .plan-row.is-focused-target {
   background: var(--brand-soft);
-  padding-inline: 12px;
-  margin-inline: -12px;
-  border-radius: var(--radius-control);
 }
 
 .plan-row-icon {
@@ -169,14 +178,6 @@
   width: 44px;
   height: 44px;
   align-self: center;
-  border-radius: var(--radius-control);
-  background: color-mix(in srgb, var(--c, var(--brand)) 14%, var(--surface));
-  color: var(--c, var(--brand));
-}
-
-.plan-row-icon .icon {
-  width: 20px;
-  height: 20px;
 }
 
 .plan-row-name {
@@ -239,31 +240,30 @@
 
 .plan-row-actions {
   display: flex;
-  align-items: center;
-  gap: 6px;
+  align-items: stretch;
+  justify-self: end;
 }
 
 /* ---------- Goal rings sidebar ---------- */
-.plan-goals-list {
-  display: grid;
-  gap: 18px;
-}
 
 .plan-goal-item {
   display: grid;
-  grid-template-columns: 88px minmax(0, 1fr);
-  gap: 16px;
+  position: relative;
+  isolation: isolate;
+  grid-template-columns: clamp(56px, 17cqi, 64px) minmax(0, 1fr);
+  gap: clamp(8px, 3cqi, 16px);
   align-items: center;
-  padding-bottom: 18px;
+  min-height: 90px;
+  padding: 10px var(--pad-card);
   border-bottom: 1px solid var(--line);
 }
-
-.plan-goal-item:last-child {
-  padding-bottom: 0;
-  border-bottom: 0;
+.plan-goal-item .progress-ring {
+  width: 100%;
+  height: auto;
 }
 
 .plan-goal-meta {
+  overflow-wrap: anywhere;
   display: grid;
   gap: 4px;
   min-width: 0;
@@ -282,8 +282,30 @@
   color: var(--ink);
 }
 
-.plan-goal-amounts span {
-  color: var(--muted);
+.plan-goal-breakdown b {
+  font-weight: 650;
+  color: var(--ink);
+  font-size: 14px;
+}
+.plan-fund-trigger {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  background: transparent;
+  border: 0;
+  border-radius: inherit;
+  padding: 0 var(--pad-card);
+  cursor: pointer;
+}
+.plan-fund-icon {
+  display: none;
+}
+.plan-fund-trigger:focus-visible {
+  outline: 2px solid var(--brand);
 }
 
 .plan-goal-breakdown {
@@ -293,11 +315,113 @@
   font-variant-numeric: tabular-nums;
 }
 
-.plan-goal-meta button {
-  justify-self: start;
-  margin-top: 6px;
+.plan-fund-summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  overflow-wrap: anywhere;
 }
+.plan-fund-summary span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.plan-fund-summary b {
+  color: var(--ink);
+  font-size: 16px;
+  margin-left: 4px;
+}
+.plan-menu-trigger {
+  display: grid;
+}
+.plan-menu-trigger,
+.plan-fund-icon {
+  place-items: center;
+  padding: 0;
+  width: var(--icon-button-size);
+  height: var(--icon-button-size);
+  border-radius: 50%;
+  border: 0;
+  cursor: pointer;
+  background: var(--brand-soft);
+  color: var(--brand-text);
+}
+.plan-menu-trigger .icon,
+.plan-fund-icon .icon {
+  width: 18px;
+  height: 18px;
+}
+.plan-menu-trigger:is(:hover, [aria-expanded='true']) {
+  background: var(--brand);
+  color: white;
+}
+@media (hover: hover) and (pointer: fine) {
+  .plan-goal-meta {
+    padding-right: calc(var(--icon-button-size) + 8px);
+  }
+  .plan-fund-icon {
+    display: grid;
+    opacity: 0;
+  }
+  .plan-fund-trigger:is(:hover, :focus-visible) .plan-fund-icon {
+    opacity: 1;
+  }
+  .plan-goal-item:is(:hover, :has(:focus-visible)) {
+    background: color-mix(in srgb, var(--wallet-color) 8%, var(--surface));
+  }
+  .plan-goal-item:is(:hover, :has(:focus-visible)) .progress-ring-bg {
+    stroke: color-mix(in srgb, var(--ink) 12%, transparent);
+  }
+  .plan-fund-icon,
+  .plan-menu-trigger {
+    background: var(--brand);
+    color: white;
+  }
 
+  @container (min-width: 640px) {
+    .plan-row {
+      position: relative;
+      isolation: isolate;
+    }
+    .plan-row:has(.plan-menu-trigger):is(:hover, :has(:focus-visible))
+      .budget-bar {
+      background: color-mix(in srgb, var(--ink) 12%, transparent);
+    }
+    .plan-row:is(
+      :hover,
+      :has(:focus-visible),
+      :has(.plan-menu-trigger[aria-expanded='true'])
+    ) {
+      background: color-mix(in srgb, var(--wallet-color) 8%, var(--surface));
+    }
+    .plan-row:not(:hover, :has(:focus-visible)):has(
+        .plan-menu-trigger[aria-expanded='false']
+      )
+      .plan-row-balance {
+      transform: translateX(calc(var(--icon-button-size) + var(--plan-gap)));
+    }
+    .plan-row:not(:hover, :has(:focus-visible))
+      .plan-menu-trigger[aria-expanded='false'] {
+      opacity: 0;
+    }
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .plan-fund-icon,
+  .plan-goal-item,
+  .plan-menu-trigger,
+  .plan-row-balance,
+  .plan-row {
+    transition:
+      transform 160ms ease,
+      opacity 140ms ease,
+      background-color 140ms ease;
+  }
+}
+.plan-row-balance {
+  display: contents;
+}
 .progress-ring {
   width: 88px;
   height: 88px;
@@ -340,24 +464,35 @@
 
 @container (min-width: 640px) {
   .plan-row {
-    grid-template-columns: 44px minmax(0, 1fr) minmax(134px, auto) auto;
+    min-height: 90px;
+    grid-template-columns: 44px minmax(0, 1fr) minmax(122px, auto) auto;
     grid-template-areas: 'ic name right actions' 'ic body right actions';
-    column-gap: 20px;
+    --plan-gap: 20px;
+    column-gap: var(--plan-gap);
+  }
+  .plan-row:not(:has(.plan-menu-trigger)) .plan-row-balance {
+    grid-column: 3/-1;
   }
   .plan-row-right {
     display: contents;
   }
+  .plan-row-balance {
+    display: grid;
+    grid-area: right;
+    justify-self: end;
+    justify-items: center;
+    align-self: center;
+    gap: 2px;
+    text-align: center;
+  }
   .plan-row-remaining {
-    grid-column: 3;
-    grid-row: 1;
-    text-align: right;
-    align-self: end;
+    font-size: 19px;
+    line-height: 24px;
+    font-weight: 650;
   }
   .plan-row-sub {
-    grid-column: 3;
-    grid-row: 2;
-    text-align: right;
-    align-self: end;
+    font-size: 13px;
+    line-height: 17px;
   }
   .plan-row-actions {
     grid-area: actions;
@@ -365,6 +500,7 @@
 }
 @container (max-width: 639px) {
   .plan-row {
+    padding: 12px 14px;
     grid-template-columns: 36px minmax(0, 1fr) auto;
     grid-template-areas:
       'ic name actions'
@@ -398,26 +534,156 @@
   .plan-row-name .phase2-badge {
     grid-area: activity;
   }
-  .plan-row-body,
-  .plan-row-remaining,
-  .plan-row-sub {
+  .plan-row-body {
     margin-top: 8px;
   }
   .plan-row-actions {
     grid-area: actions;
-    gap: 2px;
+  }
+  .plan-row:has(.plan-row-remaining) {
+    grid-template-columns: 32px minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      'ic name amount actions'
+      'ic status sub actions'
+      'activity activity activity activity'
+      'body body body body';
+    column-gap: 6px;
+  }
+
+  .plan-row:has(.plan-row-remaining) .plan-row-icon {
+    width: 32px;
+    height: 32px;
   }
   .plan-row-remaining {
-    grid-column: 1 / -1;
-    grid-row: 5;
+    grid-area: amount;
+    text-align: right;
+    margin: 0;
+    font-size: 14px;
+    max-width: 36cqi;
+    align-self: end;
+  }
+  .plan-row .plan-row-sub {
+    grid-area: sub;
+    margin: 0;
+    text-align: right;
+    align-self: start;
+  }
+  .plan-row .plan-row-name h3 {
+    font-size: 14px;
+    line-height: 20px;
+    align-self: end;
+  }
+  .plan-row:not(:has(.plan-row-remaining)) .plan-row-name h3 {
+    align-self: center;
+  }
+  .plan-row .plan-row-name .chip {
+    margin: 0;
+    padding: 0;
+    background: none;
+    font-size: 12px;
+    line-height: 16px;
+    align-self: start;
+  }
+  .plan-row-body {
+    gap: 5px;
+  }
+  .plan-row.is-large-amount:not([data-disclosure]) {
+    grid-template-areas:
+      'ic name name actions'
+      'ic status status actions'
+      'activity activity activity activity'
+      'amount amount sub sub'
+      'body body body body';
+    grid-template-columns: 32px minmax(0, 1fr) auto auto;
+  }
+  .is-large-amount .plan-row-remaining {
+    max-width: none;
     text-align: left;
   }
-  .plan-row-remaining:has(+ .plan-row-sub) {
-    grid-column-end: 3;
+  .is-large-amount .plan-row-sub {
+    align-self: center;
   }
-  .plan-row-sub {
-    grid-column: 3;
-    grid-row: 5;
+}
+.plan-disclosure {
+  display: none;
+}
+@container (max-width: 639px) {
+  .plan-row[data-disclosure] {
+    grid-template-columns: 32px minmax(0, 1fr) auto 18px;
+    grid-template-areas:
+      'ic name amount arrow'
+      'ic name sub arrow'
+      'body body body body'
+      'status status actions actions';
+    column-gap: 8px;
+    position: relative;
+  }
+  .plan-row[data-disclosure]:not(:has(.plan-row-remaining)) {
+    grid-template-areas: 'ic name name arrow' 'ic body body arrow' 'status status actions actions';
+  }
+  .plan-row[data-disclosure]:not(:has(.plan-row-remaining)) .plan-row-body {
+    margin-top: 2px;
+  }
+  .plan-row[data-disclosure]:not(:has(.plan-row-remaining)) .plan-disclosure {
+    grid-area: 1 / 1 / 3 / -1;
+  }
+  .plan-row[data-disclosure] .plan-row-name h3 {
+    align-self: center;
+  }
+  .plan-row[data-disclosure] .plan-row-remaining {
+    text-align: right;
+    max-width: 42cqi;
+    font-size: 15px;
+  }
+  .plan-row[data-disclosure] .plan-row-sub {
+    text-align: right;
+  }
+  .plan-row .plan-disclosure {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    position: absolute;
+    grid-area: 1 / 1 / 4 / -1;
+    inset: 0;
+    background: transparent;
+    padding: 0;
+    border: 0;
+    color: var(--muted);
+    cursor: pointer;
+    z-index: 1;
+  }
+  .plan-disclosure .icon {
+    position: absolute;
+    top: 10px;
+    width: 16px;
+    height: 16px;
+  }
+  .plan-disclosure[aria-expanded='false'] .icon {
+    transform: rotate(-90deg);
+  }
+  .plan-row[data-disclosure='open'] .plan-row-actions {
+    grid-column: 1 / -1;
+  }
+  .plan-row[data-disclosure='open'] .plan-row-name .chip {
+    grid-column: 1 / -1;
+    margin-right: 48px;
+  }
+  .plan-row[data-disclosure] .plan-row-actions {
+    margin-top: 10px;
+    justify-self: end;
+  }
+  .plan-row[data-disclosure] .plan-row-name .chip {
+    margin-top: 10px;
+    align-self: center;
+  }
+  .plan-row[data-disclosure] .budget-bar {
+    height: 5px;
+  }
+  .plan-row[data-disclosure='closed'] .chip,
+  .plan-row[data-disclosure='closed'] .plan-row-actions,
+  .plan-row[data-disclosure='closed']:has(.plan-row-remaining) .plan-row-usage,
+  .plan-row[data-disclosure='closed'] .budget-bar-pace {
+    display: none;
   }
 }
 @media (max-width: 600px) {
@@ -429,151 +695,334 @@
   }
 }
 
-/* Savings goals share the progress calculation and ring used by Planning. */
+.plan-grid.plan-grid--readonly {
+  grid-template-columns: minmax(0, 1fr);
+}
+.goal-mobile-target {
+  display: none;
+}
+
+.savings-totals,
+.allocation-total {
+  display: flex;
+  align-items: center;
+  gap: 16px 32px;
+  flex-wrap: wrap;
+  margin: 0 0 16px;
+  padding: 16px 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  font-variant-numeric: tabular-nums;
+}
+.savings-totals {
+  margin-bottom: 0;
+}
+.savings-totals > div {
+  flex: 1 1 auto;
+  overflow-wrap: anywhere;
+}
+.savings-totals dt,
+.allocation-total span {
+  font-size: 14px;
+  color: var(--ink-2);
+}
+.savings-totals dd,
+.allocation-total strong {
+  margin: 3px 0 0;
+  font-weight: 650;
+  font-size: 20px;
+  line-height: 1.25;
+}
+.savings-totals > div:first-child dd {
+  color: var(--brand-text);
+}
+.savings-group > h2 {
+  font-size: 16px;
+  margin: 12px 0 8px;
+}
+.savings-group > h2 span {
+  color: var(--ink-2);
+  font-weight: 450;
+}
+.allocation-total {
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.allocation-history .record-title small {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.allocation-kind {
+  color: var(--brand-text);
+  font-weight: 550;
+}
+.allocation-kind[data-kind='transfer'] {
+  color: var(--ink);
+}
+.allocation-kind[data-kind='reclaim'],
+.allocation-history .record-amount[data-debit='true'] {
+  color: var(--neg);
+}
+.allocation-history time {
+  white-space: nowrap;
+}
+@media (max-width: 640px) {
+  .savings-totals {
+    padding: 14px;
+    gap: 10px 14px;
+  }
+  .savings-totals > div:first-child {
+    flex-basis: 100%;
+  }
+  .savings-totals dd {
+    font-size: 16px;
+  }
+  .savings-totals > div:first-child dd {
+    font-size: 22px;
+  }
+  .phase2-workspace--history .history-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .phase2-workspace--history .history-filters label:nth-child(2) {
+    grid-column: 1/-1;
+    grid-row: 2;
+  }
+  .allocation-history .record-title small {
+    display: grid;
+    gap: 1px;
+  }
+  .allocation-history .record-title small > :not(.allocation-kind, time) {
+    display: none;
+  }
+}
+/* Goal list keeps actions out of the way until a row is opened. */
 .savings-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
-  gap: 16px;
+  container-type: inline-size;
 }
 .savings-grid .goal-card {
-  container-type: inline-size;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  padding: clamp(18px, 2vw, 28px);
-  gap: 20px;
-  border-radius: 18px;
+  position: relative;
+  padding: 0;
+  border-radius: 0;
+  box-shadow: none;
+  font-variant-numeric: tabular-nums;
 }
-.goal-card .wallet-card-identity {
+.savings-grid .goal-card:first-child {
+  border-start-start-radius: 16px;
+  border-start-end-radius: 16px;
+}
+.savings-grid .goal-card:last-child {
+  border-end-start-radius: 16px;
+  border-end-end-radius: 16px;
+}
+.savings-grid .goal-card + .goal-card {
+  border-top: 0;
+}
+.goal-card > button {
+  position: absolute;
+  top: 16px;
+  right: 12px;
+}
+.savings-grid .goal-card:first-child summary {
+  border-start-start-radius: 15px;
+  border-start-end-radius: 15px;
+}
+.savings-grid .goal-card:last-child details:not([open]) summary {
+  border-end-start-radius: 15px;
+  border-end-end-radius: 15px;
+}
+.goal-disclosure summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) 56px repeat(3, minmax(0, 1fr)) 20px;
   align-items: center;
+  gap: 20px;
+  padding: 7px 60px 7px 20px;
+  list-style: none;
+  cursor: pointer;
+  border-radius: inherit;
+}
+.goal-disclosure summary::-webkit-details-marker {
+  display: none;
+}
+.goal-disclosure[open] summary,
+.goal-disclosure summary:hover {
+  background: color-mix(in srgb, var(--brand-text) 5%, transparent);
+}
+.goal-disclosure[open] summary > .icon {
+  transform: rotate(180deg);
+}
+.goal-disclosure summary > .icon {
+  color: var(--ink-2);
+  width: 16px;
+}
+.goal-disclosure .wallet-card-identity {
   gap: 12px;
+  align-items: center;
   min-width: 0;
 }
-.goal-card .wallet-icon-pill {
+.goal-disclosure .wallet-icon-pill {
+  width: 36px;
+  height: 36px;
   background: color-mix(in srgb, currentColor 12%, transparent);
 }
-.goal-card .goal-card-heading h2 {
-  font-size: 18px;
-  letter-spacing: -0.03em;
-  line-height: 24px;
+.goal-disclosure h2 {
   margin: 0;
+  font-size: 16px;
+  line-height: 1.35;
   overflow-wrap: anywhere;
 }
-.goal-card .goal-state,
-.goal-figures dt,
-.goal-balance span {
-  font-size: 13px;
+.goal-disclosure .progress-ring {
+  width: 56px;
+  height: 56px;
+}
+.goal-disclosure .progress-ring text {
+  font-size: 22px;
+}
+.goal-values {
+  display: contents;
+}
+.goal-held,
+.goal-spent,
+.goal-target {
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.goal-held span,
+.goal-spent span,
+.goal-target span,
+.goal-state,
+.goal-figures dt {
   color: var(--ink-2);
-  line-height: 20px;
+  font-size: 13px;
 }
-.goal-summary {
-  display: grid;
-  gap: 18px;
-  align-items: center;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
+.goal-held strong,
+.goal-spent strong,
+.goal-target strong {
+  display: block;
+  font-size: 16px;
 }
-.goal-balance {
+.goal-spent strong,
+.goal-target strong {
+  font-weight: 500;
+}
+.goal-expanded,
+.goal-figures {
   display: flex;
   align-items: center;
-  gap: 20px;
-}
-.goal-balance .progress-ring {
-  width: 104px;
-  height: 104px;
-  flex: none;
-}
-.goal-balance .progress-ring text {
-  font-size: 20px;
-}
-.goal-balance strong {
-  display: block;
-  font-size: clamp(24px, 7cqi, 36px);
-  letter-spacing: -0.045em;
-  font-weight: 660;
-  line-height: 1.2;
-  margin: 3px 0;
-}
-.goal-figures {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 16px 28px;
   margin: 0;
-  padding: 18px 0 0;
-  border-top: 1px solid var(--line);
+}
+.goal-expanded {
+  padding: 14px 20px;
+  justify-content: space-between;
 }
 .goal-figures dd {
-  font-size: clamp(13px, 3.6cqi, 18px);
   font-weight: 600;
-  line-height: 1.5;
-  margin: 4px 0 0;
-  letter-spacing: -0.02em;
+  margin: 0;
+  overflow-wrap: anywhere;
 }
-.savings-grid .goal-card .phase2-actions {
-  margin: auto 0 0;
-  gap: 10px;
-  justify-content: flex-start;
+.goal-expanded .phase2-actions {
+  margin: 0;
+  gap: 8px;
 }
-@container (min-width:800px) {
-  .goal-summary {
-    grid-template-columns: minmax(0, 44fr) minmax(0, 53fr);
-    gap: 3%;
+@container (max-width: 680px) {
+  .goal-disclosure summary {
+    grid-template-columns: 48px minmax(0, 1fr) 16px;
+    gap: 2px 10px;
+    padding: 12px 46px 12px 10px;
   }
-  .goal-card .goal-balance {
-    border-right: 1px solid var(--line);
-    padding-right: 18px;
+  .goal-card > button {
+    top: 18px;
+    right: 5px;
   }
-  .goal-card .goal-balance .progress-ring {
-    width: 120px;
-    height: 120px;
+  .goal-disclosure .wallet-icon-pill,
+  .goal-target {
+    display: none;
   }
-  .goal-card .goal-figures {
+  .goal-disclosure .progress-ring {
+    width: 48px;
+    height: 48px;
+    grid-column: 1;
+    grid-row: 1/3;
+  }
+  .goal-disclosure .progress-ring text {
+    font-size: 24px;
+  }
+  .goal-disclosure summary > .icon {
+    grid-column: 3;
+    grid-row: 1/3;
+  }
+  .goal-disclosure .wallet-card-identity {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .goal-disclosure h2 {
+    font-size: 15px;
+  }
+  .goal-values {
+    display: flex;
+    grid-column: 2;
+    grid-row: 2;
+    flex-wrap: wrap;
+    gap: 0 4px;
     align-items: baseline;
-    gap: 16px;
-    border: 0;
-    padding: 0;
   }
-  .goal-card .goal-figures dd {
-    font-size: clamp(16px, 2cqi, 23px);
+  .goal-spent {
+    order: 3;
+    flex-basis: 100%;
+    text-align: left;
+    font-size: 13px;
+    color: var(--ink-2);
   }
-  .goal-card .goal-actions-primary {
-    padding-top: 18px;
-    border-top: 1px solid var(--line);
+  .goal-spent strong {
+    display: inline;
+    margin-left: 5px;
+    font-size: 13px;
   }
-}
-@container (max-width:380px) {
-  .goal-balance {
+  .goal-mobile-target {
+    display: block;
+  }
+  .goal-held span {
+    margin-right: 5px;
+  }
+  .goal-held,
+  .goal-target {
+    text-align: left;
+  }
+  .goal-held strong,
+  .goal-target strong {
+    display: inline;
+    font-size: 13px;
+  }
+  .goal-target {
+    color: var(--ink-2);
+  }
+  .goal-expanded {
+    padding: 12px;
     gap: 12px;
   }
-  .goal-balance .progress-ring {
-    width: 78px;
-    height: 78px;
-  }
+  .goal-expanded .phase2-actions,
   .goal-figures {
-    grid-auto-flow: row;
-    gap: 8px;
-    padding-top: 14px;
-  }
-  .goal-figures > div {
-    display: flex;
+    width: 100%;
     justify-content: space-between;
-    align-items: baseline;
-    gap: 10px;
+    gap: 8px;
   }
-  .goal-figures dd {
-    margin: 0;
-    font-size: 15px;
-    text-align: right;
-  }
-  .goal-actions-primary > :is(a, button) {
-    padding-inline: 10px;
+  .goal-expanded .phase2-actions > :is(a, button) {
     flex: 1 1 auto;
     font-size: 13px;
+    padding-inline: 6px;
   }
 }
 .allocation-form {
   font-variant-numeric: tabular-nums;
+}
+.allocation-form > .field + .field {
+  margin-top: 16px;
 }
 .allocation-recipient {
   display: flex;
@@ -601,79 +1050,6 @@
   color: var(--ink);
   font-weight: 650;
   margin-top: 4px;
-}
-.allocation-wallets {
-  border: 0;
-  padding: 0;
-  margin: 0 0 18px;
-  min-width: 0;
-}
-.allocation-wallets legend {
-  line-height: 20px;
-  font-size: 14px;
-  font-weight: 550;
-  color: var(--ink-2);
-  margin: 0 0 8px;
-  padding: 0;
-}
-.allocation-wallets > div {
-  display: grid;
-  gap: 8px;
-  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
-  max-height: 222px;
-  overflow: auto;
-  padding: 3px;
-  margin: -3px;
-}
-.allocation-wallets label {
-  cursor: pointer;
-  position: relative;
-  display: grid;
-  align-content: start;
-  gap: 4px;
-  padding: 12px;
-  border-radius: 12px;
-  border: 1px solid var(--line);
-  min-width: 0;
-  background: var(--surface);
-  color: var(--ink);
-  overflow-wrap: anywhere;
-}
-.allocation-wallets label:has(:checked) {
-  background: var(--brand-soft);
-  border-color: var(--brand-text);
-}
-.allocation-wallets label:has(:focus-visible) {
-  outline: 2px solid var(--ring);
-  outline-offset: 1px;
-}
-.allocation-wallets label:hover {
-  border-color: var(--brand-text);
-}
-.allocation-wallets label > span {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 9px;
-  background: color-mix(in srgb, currentColor 12%, transparent);
-}
-.allocation-wallets label > .icon {
-  position: absolute;
-  top: 14px;
-  right: 12px;
-  color: var(--brand-text);
-}
-.allocation-wallets strong {
-  margin-top: 3px;
-  font-size: 14px;
-  font-weight: 620;
-}
-.allocation-wallets small {
-  font-size: 13px;
-  line-height: 18px;
-  font-weight: 450;
-  color: var(--ink-2);
 }
 .allocation-impact p {
   font-size: 13px;
@@ -719,29 +1095,6 @@
 @media (max-width: 640px) {
   .allocation-available {
     margin-bottom: 16px;
-  }
-  .allocation-wallets label {
-    grid-template-columns: 32px 1fr 20px;
-    align-items: center;
-    gap: 0 8px;
-    padding: 9px 10px;
-  }
-  .allocation-wallets > div {
-    grid-template-columns: 1fr;
-    max-height: 210px;
-    gap: 6px;
-  }
-  .allocation-wallets label > span {
-    grid-row: 1/3;
-  }
-  .allocation-wallets label strong {
-    margin: 0;
-  }
-  .allocation-wallets label small {
-    grid-column: 2;
-  }
-  .allocation-wallets label > .icon {
-    top: calc(50% - 9px);
   }
   .allocation-impact dl {
     padding: 12px;

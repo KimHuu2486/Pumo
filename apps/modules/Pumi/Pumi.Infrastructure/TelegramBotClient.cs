@@ -1,7 +1,5 @@
 // Purpose: Implement the Telegram Bot API HTTP client with inline keyboard support and webhook secret verification.
 using System.Net.Http.Json;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -53,26 +51,14 @@ public sealed class TelegramBotHttpClient : ITelegramBotClient, IDisposable
 
         _sendMessageEndpoint = BuildEndpoint(options.ApiBaseUrl, options.Token, "sendMessage");
         _answerCallbackEndpoint = BuildEndpoint(options.ApiBaseUrl, options.Token, "answerCallbackQuery");
-        _expectedSecretHash = SHA256.HashData(Encoding.UTF8.GetBytes(options.WebhookSecret.Trim()));
+        _expectedSecretHash = BotHttpClientHelpers.HashWebhookSecret(options.WebhookSecret);
         BotUsername = string.IsNullOrWhiteSpace(options.BotUsername) ? null : options.BotUsername.Trim().TrimStart('@');
-        _http = new HttpClient(new SocketsHttpHandler
-        {
-            PooledConnectionLifetime = TimeSpan.FromMinutes(2)
-        })
-        {
-            Timeout = TimeSpan.FromSeconds(15)
-        };
+        _http = BotHttpClientHelpers.CreatePooledClient();
     }
 
     /// <summary>Builds a Telegram Bot API method URL, preserving literal <c>:</c> token separators.</summary>
-    public static string BuildEndpoint(string apiBaseUrl, string token, string method)
-    {
-        var baseUrl = string.IsNullOrWhiteSpace(apiBaseUrl)
-            ? "https://api.telegram.org"
-            : apiBaseUrl.Trim().TrimEnd('/');
-        var escapedToken = string.Join(':', token.Trim().Split(':').Select(Uri.EscapeDataString));
-        return $"{baseUrl}/bot{escapedToken}/{Uri.EscapeDataString(method.Trim())}";
-    }
+    public static string BuildEndpoint(string apiBaseUrl, string token, string method) =>
+        BotHttpClientHelpers.BuildMethodEndpoint(apiBaseUrl, "https://api.telegram.org", token, method);
 
     /// <inheritdoc />
     public bool IsConfigured => true;
@@ -81,16 +67,8 @@ public sealed class TelegramBotHttpClient : ITelegramBotClient, IDisposable
     public string? BotUsername { get; }
 
     /// <inheritdoc />
-    public bool VerifyWebhookSecret(string? providedSecret)
-    {
-        if (string.IsNullOrEmpty(providedSecret))
-        {
-            return false;
-        }
-
-        var actualHash = SHA256.HashData(Encoding.UTF8.GetBytes(providedSecret.Trim()));
-        return CryptographicOperations.FixedTimeEquals(_expectedSecretHash, actualHash);
-    }
+    public bool VerifyWebhookSecret(string? providedSecret) =>
+        BotHttpClientHelpers.VerifyWebhookSecret(_expectedSecretHash, providedSecret);
 
     /// <inheritdoc />
     public async Task SendMessageAsync(

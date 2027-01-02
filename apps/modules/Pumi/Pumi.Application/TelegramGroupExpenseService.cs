@@ -798,11 +798,8 @@ public sealed class TelegramGroupExpenseService(
     private static string ClampName(string name) =>
         name.Length <= 200 ? name : name[..200];
 
-    private static string TrimLabel(string name)
-    {
-        var trimmed = name.Trim();
-        return trimmed.Length <= 14 ? trimmed : string.Concat(trimmed.AsSpan(0, 13), "…");
-    }
+    private static string TrimLabel(string name) =>
+        PumiBotCommon.TrimLabel(name, 14);
 
     private static string NormalizeCommand(string lower)
     {

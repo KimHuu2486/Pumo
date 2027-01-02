@@ -1,13 +1,9 @@
 /** Purpose: Render date-scoped financial reports, interactive summary KPIs and history drill-down. */
 import { useCallback, useMemo, useState } from 'react';
 import type { JSX } from 'react';
-import { getLatestReportDate } from '../../app/domain/dates';
+import { getLatestReportDate, formatDate } from '../../app/domain/dates';
+
 import {
-  DELETED_GOAL_LABEL,
-  getVisibleGoal,
-} from '../../app/domain/phase2-selectors';
-import {
-  formatDate,
   getDefaultReportRange,
   getReport,
   validateRange,
@@ -16,16 +12,28 @@ import { navigate } from '../../app/hash-router';
 import type { FinancialSnapshot as PrototypeState } from '../../app/models/index';
 import { Icon } from '../../components/Button';
 import { PageHeader } from '../../components/FeatureUI';
-import { FigureRow, KpiFigure, MoneyHero } from '../../components/MoneyHero';
+import { BalanceSummary } from '../../components/BalanceSummary';
+import { usePumiPanel } from '../pumi/pumi-panel-context';
+import { retained } from './report-analysis';
+import { previousRange } from './report-metrics';
+import { formatMoney } from '../../app/domain/money';
+
 import { CashflowChart } from './CashflowChart';
 import {
   ExpenseBreakdown,
   type ExpenseBreakdownSlice,
 } from './ExpenseBreakdown';
 import { ReportComparison } from './ReportComparison';
+import { serverParts, sumServerReportGroups } from './report-metrics';
 import { ReportRangeDialog } from './ReportRangeDialog';
 import { useServerReport } from './use-server-report';
 
+/** Describe the direction of change. @param delta Signed VND difference. @returns Localized phrase. */
+function change(delta: number) {
+  return delta === 0
+    ? 'không đổi'
+    : (delta > 0 ? 'tăng ' : 'giảm ') + formatMoney(Math.abs(delta));
+}
 interface ReportsProps {
   phase2?: boolean;
   state: PrototypeState;
@@ -42,6 +50,7 @@ export function ReportsPage({
   phase2 = false,
 }: ReportsProps): JSX.Element {
   const [rangeOpen, setRangeOpen] = useState(false);
+  const pumi = usePumiPanel();
   const defaults = getDefaultReportRange(state);
   let from = query.get('from') ?? defaults.from;
   let to = query.get('to') ?? defaults.to;
@@ -54,7 +63,7 @@ export function ReportsPage({
     from = defaults.from;
     to = defaults.to;
   }
-  const { hitEntryCap, activeGroups, loadingServer } = useServerReport(
+  const { hitEntryCap, activeGroups, loadingServer, retry } = useServerReport(
     state,
     from,
     to,
@@ -72,58 +81,22 @@ export function ReportsPage({
       if (!hitEntryCap || !activeGroups || !('goals' in state)) {
         return localReport;
       }
-      let income = 0;
-      let expense = 0;
-      const merged = new Map<
-        string,
-        {
-          purposeId: string;
-          goalId?: string;
-          name: string;
-          amount: number;
-          color: string;
-        }
-      >();
-      for (const group of activeGroups) {
-        if (!group.isExpense) {
-          income += group.totalVnd;
-          continue;
-        }
-        expense += group.totalVnd;
-        const key = group.goalId ?? group.purposeWalletId ?? 'pending';
-        let name = 'Chưa phân loại';
-        let color = '#7a8695';
-        for (const item of state.purposes) {
-          if (item.id === key) {
-            name = item.status === 'deleted' ? 'Ví đã xóa' : item.name;
-            color = item.color;
-          }
-        }
-        if (group.goalId) {
-          const goal = getVisibleGoal(state.goals, group.goalId);
-          name = goal?.name ?? DELETED_GOAL_LABEL;
-          color = goal?.color ?? '#7a8695';
-        }
-        const existing = merged.get(key) ?? {
-          purposeId: group.purposeWalletId ?? key,
-          ...(group.goalId ? { goalId: group.goalId } : {}),
-          name,
-          amount: 0,
-          color,
-        };
-        existing.amount += group.totalVnd;
-        merged.set(key, existing);
-      }
+      const { income, expense } = sumServerReportGroups(activeGroups);
       return {
         ...localReport,
         income,
         expense,
         net: income - expense,
-        breakdown: [...merged.values()],
+        breakdown: serverParts(activeGroups, state),
       };
     },
     [hitEntryCap, activeGroups, state, localReport],
   );
+  const prior = previousRange(from, to);
+  const previous =
+    !hitEntryCap && prior.to < from ? getReport(state, prior) : null;
+  const hasPrior = previous && (previous.income > 0 || previous.expense > 0);
+  const difference = previous ? report.net - previous.net : 0;
   const share =
     report.income > 0
       ? new Intl.NumberFormat('vi-VN', {
@@ -171,6 +144,7 @@ export function ReportsPage({
     return `#/wallets/transactions?${new URLSearchParams({ from, to, type }).toString()}`;
   }
 
+  const unavailable = hitEntryCap && !activeGroups && !loadingServer;
   const emptyPeriod =
     report.transactions.length === 0 &&
     report.income === 0 &&
@@ -204,52 +178,73 @@ export function ReportsPage({
         </p>
       )}
 
-      {loadingServer ? (
+      {unavailable ? (
+        <div className="empty-notice" role="alert">
+          <p>Chưa tải được số liệu đầy đủ của kỳ này.</p>
+          <button type="button" className="secondary" onClick={retry}>
+            Thử lại
+          </button>
+        </div>
+      ) : loadingServer ? (
         <p role="status">Đang tải báo cáo…</p>
       ) : (
         <section className="report-summary" aria-label="Tổng thu chi trong kỳ">
-          <FigureRow
-            hero={
-              <MoneyHero
-                label="Chênh lệch Thu − Chi"
-                amount={report.net}
-                sign="auto"
-              />
+          <BalanceSummary
+            label={report.net < 0 ? 'Chi vượt thu' : 'Dư trong kỳ'}
+            amount={Math.abs(report.net)}
+            first={[
+              'Tổng thu',
+              report.income,
+              drillHref('income'),
+              'Xem giao dịch thu',
+            ]}
+            second={[
+              'Tổng chi',
+              report.expense,
+              drillHref('expense'),
+              'Xem giao dịch chi',
+            ]}
+            note={
+              share ? (
+                <span className="report-ratio">
+                  Đã chi {share} thu nhập
+                  {report.net >= 0
+                    ? ' · Dư ' + retained(report.income, report.expense)
+                    : ''}
+                </span>
+              ) : report.expense ? (
+                'Chưa ghi nhận thu nhập'
+              ) : undefined
             }
-          >
-            <KpiFigure
-              label="Tổng thu"
-              amount={report.income}
-              tone="pos"
-              href={drillHref('income')}
-              linkLabel="Xem giao dịch thu"
-            />
-            <KpiFigure
-              label="Tổng chi"
-              amount={report.expense}
-              tone="neg"
-              href={drillHref('expense')}
-              linkLabel="Xem giao dịch chi"
-            />
-          </FigureRow>
-          {share && (
-            <div className="report-ratio">
-              <div>
-                <span
-                  style={{
-                    width: `${Math.min(100, (100 * report.expense) / report.income)}%`,
-                  }}
-                />
-              </div>
-              <p>
-                Đã chi <strong>{share}</strong> thu nhập
-              </p>
+          />
+          {!emptyPeriod && (pumi || hasPrior) && (
+            <div className="report-context">
+              {hasPrior && <strong>Thu − Chi {change(difference)}</strong>}
+              {pumi && (
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={
+                    /** Open a draft only, without consuming a turn. @returns Nothing. */ () =>
+                      pumi.open(
+                        'Phân tích thu chi từ ' +
+                          formatDate(from) +
+                          ' đến ' +
+                          formatDate(to) +
+                          '. Khoản nào thay đổi nhiều nhất so với kỳ trước?',
+                        'text',
+                      )
+                  }
+                >
+                  <Icon name="sparkles" /> Hỏi Pumi
+                </button>
+              )}
             </div>
           )}
         </section>
       )}
 
-      {!loadingServer && emptyPeriod && (
+      {!unavailable && !loadingServer && emptyPeriod && (
         <div className="empty-notice" role="status">
           <p>Không có giao dịch thu chi trong khoảng ngày này.</p>
           <button
@@ -265,23 +260,31 @@ export function ReportsPage({
         </div>
       )}
 
-      {hitEntryCap && (
+      {hitEntryCap && activeGroups && (
         <p className="empty-notice" role="status">
-          Tài khoản có trên 5.000 giao dịch: tổng thu, tổng chi và cơ cấu danh
-          mục được tổng hợp trực tiếp từ máy chủ; biểu đồ theo ngày hiển thị tối
-          đa 5.000 giao dịch gần nhất.
+          Biểu đồ dòng tiền chỉ gồm 5.000 giao dịch gần nhất. Tổng thu, tổng chi
+          và cơ cấu theo mục đích dùng số liệu tổng hợp từ máy chủ.
         </p>
       )}
 
-      {!loadingServer && !emptyPeriod && (
+      {!unavailable && !loadingServer && !emptyPeriod && (
         <div className="report-charts">
-          <CashflowChart report={report} variant="range" />
-          <ExpenseBreakdown report={report} onSelect={selectBreakdown} />
+          <CashflowChart
+            key={'flow:' + from + to}
+            report={report}
+            variant="range"
+          />
+          <ExpenseBreakdown
+            key={'parts:' + from + to}
+            report={report}
+            onSelect={selectBreakdown}
+          />
         </div>
       )}
 
-      {phase2 && (
+      {phase2 && !unavailable && !loadingServer && (
         <ReportComparison
+          key={from + to}
           state={state}
           from={from}
           to={to}
