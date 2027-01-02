@@ -495,8 +495,15 @@ function GuardedRouteView({
     setRouteDialog({
       routeKey,
       dialog: 'expense',
-      expenseGoalId: goalId,
+      expenseGoalId: typeof goalId === 'string' && goalId ? goalId : undefined,
     });
+  }
+
+  /** Opens the quick expense dialog without pre-selecting a savings goal.
+   * @returns No value.
+   */
+  function openQuickExpense(): void {
+    openExpense();
   }
 
   /** Opens an in-place transaction detail, editor, or classification modal.
@@ -529,7 +536,10 @@ function GuardedRouteView({
    */
   function openAllocation(purposeId?: string): void {
     setNotice('');
-    setDialog('allocation', purposeId);
+    setDialog(
+      'allocation',
+      typeof purposeId === 'string' && purposeId ? purposeId : undefined,
+    );
   }
 
   /** Opens logout.
@@ -913,7 +923,7 @@ function GuardedRouteView({
         dispatchRecurring={dispatchRecurring}
         query={query}
         onOpenBudget={handleOpenBudgetSuggestion}
-        onOpenManual={openExpense}
+        onOpenManual={openQuickExpense}
         onOpenTransaction={openTransaction}
         onOpenPendingQueue={openPendingQueue}
         testTools={testTools}
@@ -927,7 +937,7 @@ function GuardedRouteView({
     <AppShell
       state={ledger}
       path={path}
-      onExpense={openExpense}
+      onExpense={openQuickExpense}
       onReset={openReset}
       onLogout={openLogout}
       testTools={testTools}
@@ -946,7 +956,7 @@ function GuardedRouteView({
           ledger={ledger}
           stale={stale}
           onExitMinimal={exitMinimal}
-          onExpense={openExpense}
+          onExpense={openQuickExpense}
           onOpenTransaction={openTransaction}
           onOpenPendingQueue={openPendingQueue}
         />

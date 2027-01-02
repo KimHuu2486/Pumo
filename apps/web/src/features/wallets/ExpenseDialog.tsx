@@ -105,7 +105,11 @@ export function ExpenseDialog({
         variant="dialog"
         showTime={false}
         initialKind={initialKind}
-        initialTarget={initialGoalId ? `goal:${initialGoalId}` : ''}
+        initialTarget={
+          typeof initialGoalId === 'string' && initialGoalId
+            ? `goal:${initialGoalId}`
+            : ''
+        }
         onSubmit={submit}
         onCancel={cancel}
       />

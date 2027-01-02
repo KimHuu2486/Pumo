@@ -283,6 +283,12 @@ div.empty-notice p {
 .login-form .login-actions:has(.google-login) {
   gap: 12px;
 }
+.login-actions > .primary {
+  width: 100%;
+  max-width: 400px;
+  margin-inline: auto;
+  min-height: 44px;
+}
 .login-actions .login-google,
 .login-actions .login-zalo,
 .login-actions .login-telegram {

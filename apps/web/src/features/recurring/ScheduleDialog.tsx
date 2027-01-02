@@ -238,7 +238,7 @@ export function ScheduleDialog({
                 <option value="">
                   {draft.kind === 'income'
                     ? 'Không chọn mục đích thu'
-                    : 'Chọn mục đích hoặc mục tiêu'}
+                    : 'Chọn mục đích'}
                 </option>
                 {showPausedTargetOption && (
                   <option value={`purpose:${draft.targetId}`} disabled>
