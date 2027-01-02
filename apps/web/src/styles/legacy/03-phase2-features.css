@@ -211,13 +211,6 @@
   margin-bottom: 0;
   flex: 0 1 320px;
 }
-.phase2-empty {
-  border: 1px dashed var(--border-input);
-  border-radius: var(--radius-card);
-  padding: 28px 20px;
-  text-align: center;
-  color: var(--muted);
-}
 .goal-card .info-rows {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0 24px;
@@ -360,18 +353,6 @@
   background: var(--surface-tint);
   font-size: 12px;
   font-weight: 500;
-}
-.phase2-badge--overdue {
-  color: var(--status-danger-text);
-  background: var(--status-danger-bg);
-}
-.phase2-badge--today {
-  color: var(--status-warn-text);
-  background: var(--status-warn-bg);
-}
-.phase2-badge--closed {
-  color: var(--muted);
-  background: var(--surface-closed);
 }
 .is-unread {
   border-left: 3px solid var(--unread-stripe);
@@ -611,11 +592,6 @@ dialog.camera-overlay::backdrop {
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
 }
-.pumi-samples {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
 .pumi-answer {
   background: var(--surface-tint);
 }
@@ -722,10 +698,6 @@ dialog.camera-overlay::backdrop {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px 24px;
-}
-.transaction-balance-preview > div {
-  display: grid;
-  gap: 4px;
 }
 .transaction-balance-preview strong {
   text-align: left;
