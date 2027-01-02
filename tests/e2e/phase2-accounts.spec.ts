@@ -279,6 +279,8 @@ test(
       .fill('newgoogle@example.com');
     await page.getByLabel('Mật khẩu', { exact: true }).fill('Changed!2026');
     await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+    // Wait for post-login redirect to finish before navigating to #/account.
+    await expect(page).toHaveURL(/#\/overview/);
     await page.goto('./#/account');
     await expect(
       page.getByRole('button', { name: 'Đổi mật khẩu', exact: true }),
